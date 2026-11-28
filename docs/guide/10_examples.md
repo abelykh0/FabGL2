@@ -60,6 +60,7 @@ The "default pins" mentioned in the example pages are the ones of this table.
 | @subpage example_DirectVGA "DirectVGA" | Minimal direct scanline rendering with `VGADirectController` |
 | @subpage example_DirectVGA_ElMuro "DirectVGA_ElMuro" | Brick-breaker game rendered line by line with `VGADirectController` |
 | @subpage example_DoubleBuffer "DoubleBuffer" | Double-buffered animation benchmark (balls, polygons, sprites, FPS) |
+| @subpage example_DrumMachine "DrumMachine" | Sample based drum machine in the LinnDrum / LM Drum style: 16 instruments, faders, 32 step sequencer, song mode, 32 patterns, 8 kits (acoustic, TR-808, TR-909, CR-78, LM-1, LM-2, DMX style), user WAV sounds from SD card |
 | @subpage example_FileBrowser "FileBrowser" | File manager for SPIFFS and SD card (dark theme), with WiFi setup and HTTP/HTTPS downloads |
 | @subpage example_GraphicalUserInterface "GraphicalUserInterface" | Tour of the GUI with a modern dark flat theme: windows, all the controls (knobs, switches, graph, piano...), dialogs, timers |
 | @subpage example_HardwareTest "HardwareTest" | Board test (dark theme): colors, keyboard, sound, SD card, GPIOs, MCP23S17, WiFi |

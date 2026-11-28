@@ -804,6 +804,7 @@ INPUT                  = guide MIGRATION.md ../components/fabgl/src ../component
                          ../examples/VGA/DirectVGA/README.md \
                          ../examples/VGA/DirectVGA_ElMuro/README.md \
                          ../examples/VGA/DoubleBuffer/README.md \
+                         ../examples/VGA/DrumMachine/README.md \
                          ../examples/VGA/FileBrowser/README.md \
                          ../examples/VGA/GraphicalUserInterface/README.md \
                          ../examples/VGA/HardwareTest/README.md \

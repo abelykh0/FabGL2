@@ -287,3 +287,37 @@ piano->onNoteOff = [&](int note) { synth.noteOff(note); };
 
 The @ref example_Synth example uses all of them, themed with a fabgl::uiStyle.
 
+
+# Drum machine controls {#gui_drum_controls}
+
+Controls for step sequencers, mixers and hardware-like front panels:
+
+| Control | Description |
+|---|---|
+| fabgl::uiFader | linear fader (vertical or horizontal) with scale ticks, like the level controls of a mixing console: drag the cap or click the slot, mouse wheel, keyboard; double click restores the default value |
+| fabgl::uiPad | momentary pad: onPress is called when pressed (not on release like uiButton), onRelease when released. It can be lit by the application (activity) and have a led (top or left). Multi-line text, optional key label (setKeyLabel(): the keyboard shortcut, in a corner) |
+| fabgl::uiSegmentDisplay | seven segment led display (digits, some letters, decimal point), optionally slanted, with the unlit segments shown |
+| fabgl::uiStepGrid | grid of cells (rows = instruments, columns = steps) with 2..4 values per cell: click and drag to paint, right click / wheel for the value. Playhead column, active columns, row labels with selection, mute and activity marks; only the changed parts are repainted |
+
+```cpp
+auto grid = new uiStepGrid(frame, Point(10, 100), Size(600, 200), 16, 16);
+grid->setRowLabel(0, "BASS");
+grid->onCellChange = [&](int row, int column) { pattern.set(column, row, grid->cell(row, column)); };
+grid->onLabelClick = [&](int row, int button) { if (button == 3) grid->setRowMuted(row, !grid->rowMuted(row)); };
+// from a timer
+grid->setPlayhead(drums.step());
+
+auto fader = new uiFader(frame, Point(10, 30), Size(24, 80));
+fader->onChange = [=]() { drums.setLevel(0, fader->position()); };
+fader->setup(0, 100, 80);
+
+auto pad = new uiPad(frame, "BASS", Point(40, 30), Size(40, 30));
+pad->onPress = [&]() { drums.trigger(0); };
+pad->setKeyLabel("1");   // the application handles the key
+
+auto display = new uiSegmentDisplay(frame, Point(100, 30), Size(64, 32), 3);
+display->setNumber(120);
+```
+
+uiDarkTheme styles them too. The @ref example_DrumMachine example uses them with a custom style and palette.
+

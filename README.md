@@ -170,6 +170,7 @@ how to use it (commands, keys, disk images...):
 | [DirectVGA](examples/VGA/DirectVGA) | Minimal direct scanline rendering with `VGADirectController` |
 | [DirectVGA_ElMuro](examples/VGA/DirectVGA_ElMuro) | Brick-breaker game rendered line by line with `VGADirectController` |
 | [DoubleBuffer](examples/VGA/DoubleBuffer) | Double-buffered animation benchmark (balls, polygons, sprites, FPS) |
+| [DrumMachine](examples/VGA/DrumMachine) | Sample based drum machine in the LinnDrum / LM Drum style: 16 instruments, faders, 32 step sequencer, song mode, 32 patterns, 8 kits (acoustic, TR-808, TR-909, CR-78, LM-1, LM-2, DMX style), user WAV sounds from SD card |
 | [FileBrowser](examples/VGA/FileBrowser) | File manager for SPIFFS and SD card (dark theme), with WiFi setup and HTTP/HTTPS downloads |
 | [GraphicalUserInterface](examples/VGA/GraphicalUserInterface) | Tour of the GUI with a modern dark flat theme: windows, all the controls (knobs, switches, graph, piano...), dialogs, timers |
 | [HardwareTest](examples/VGA/HardwareTest) | Board test (dark theme): colors, keyboard, sound, SD card, GPIOs, MCP23S17, WiFi |

@@ -66,8 +66,29 @@ soundGenerator.play(false);         // stop the output
 ```
 
 Channels are disabled when created: call enable(true) to hear them. The overall volume is set with
-SoundGenerator::setVolume(). The `VGA/Audio`, `VGA/Songs`, `VGA/SoundChipSimulator` and `VGA/Synth` examples show more
+SoundGenerator::setVolume(). The `VGA/Audio`, `VGA/Songs`, `VGA/SoundChipSimulator`, `VGA/Synth` and `VGA/DrumMachine` examples show more
 complete uses.
+
+
+# Oversampled output {#sound_oversampling}
+
+The DAC has 8 bits (256 levels). Loud sounds are fine, but the tail of a quiet or decaying sound uses only a few
+levels: the rounding error follows the waveform and becomes a buzzing distortion at the pitch of the sound (an
+"echo" of the note at the end of a drum or a piano note). SoundGenerator::setOversampling() runs the DAC faster than
+the sample rate (with factor 16 and 22050 Hz: 352.8 kHz): every sample is mixed with 16 bit resolution
+(WaveformGenerator::getSample16()), interpolated, and converted to 8 bit by a second order noise shaper that moves the
+rounding error above the audio band. The audible error drops by about 50 dB: the 8 bit DAC sounds like a 16 bit one.
+
+```cpp
+SoundGenerator soundGenerator(22050, GPIO_NUM_25, SoundGenMethod::DAC);
+
+soundGenerator.setOversampling(16);   // before the first play()
+```
+
+It is off by default (factor 1: the output is the same as without it). It works only in DAC mode and costs CPU time
+in the sound interrupt (about 20 cycles per output sample) and DMA memory (2 * 128 * factor bytes). Only the
+generators that override getSample16() gain resolution (fabgl::DrumMachine does it); the others are interpolated
+from their 8 bit samples, which still removes the steps of the 8 bit output at the sample rate.
 
 
 # Polyphonic synthesizer {#sound_synth}
@@ -126,4 +147,62 @@ resonanceFromPosition() map a 0..100 control to the cutoff (logarithmic scale) a
 SynthLFO::rateFromPosition() to the LFO rate, SynthVoice::waveformShape() and SynthLFO::waveformShape() return
 the shape of a waveform, fabgl::midiNoteName() and PolySynth::noteFrequency() convert MIDI note numbers.
 The @ref example_Synth example combines the synthesizer with the synth controls of the GUI (see @ref gui_synth_controls).
+
+
+# Drum machine {#sound_drum}
+
+fabgl::DrumMachine is a sample based drum machine with a step sequencer, in the style of the classic early eighties
+drum machines. It plays 16 instruments with 24 voices; every instrument has a sound (fabgl::DrumSample), a level, a
+tuning (resampling with linear interpolation, up to one octave up or down), a decay (shortens the sound) and a mute.
+Instruments of the same choke group cut each other (the closed hi-hat stops the open hi-hat). A new hit of a
+sounding instrument fades the previous one out in a few samples, so retriggering doesn't click.
+
+Sounds are 16 bit linear samples (DrumSampleFormat::PCM16) or 8 bit mu-law samples (DrumSampleFormat::MuLaw, the
+companding of the original machines): mu-law takes half the memory, but its quantization noise (about 37 dB below the
+signal) follows the waveform and is audible on the tails of the tones with the oversampled output. A DrumSample
+refers to constant data (a sound in flash) or loads a WAV file with DrumSample::loadWAV(): PCM 8/16/24/32 bit or
+float, mono or stereo, any sample rate (converted to the rate of the sound generator), normalized, stored in the
+requested format (16 bit by default). Loaded sounds go to PSRAM when available.
+
+The sequencer runs inside the sound generator, so the timing is exact (16 sample resolution) whatever the
+application is doing. A fabgl::DrumPattern has up to 32 steps (1/16 notes); every step stores the velocity of each
+instrument (0 = none, 1 = soft, 2 = normal, 3 = accent), plus tempo, swing and name. Patterns can be written as
+text (DrumPattern::setRow()).
+
+```cpp
+SoundGenerator soundGenerator(22050);
+DrumMachine    drums;
+DrumSample     kick(kickData, sizeof(kickData) / 2, 22050);   // int16_t data in flash
+DrumSample     snare;
+DrumPattern    pattern;
+
+drums.begin(&soundGenerator);
+drums.setSample(0, &kick);
+snare.loadWAV("/sdcard/snare.wav", soundGenerator.sampleRate());
+drums.setSample(1, &snare);
+drums.setLevel(1, 80);                  // 0..100
+drums.setTune(1, -200);                 // cents
+drums.setDecay(1, 70);                  // 100 = the whole sound
+
+pattern.setRow(0, "X.......X.x.....");  // '.' none, '-' soft, 'x' normal, 'X' accent
+pattern.setRow(1, "....X.......X...");
+pattern.tempo = 112;
+pattern.swing = 54;                     // 50 = straight .. 75
+drums.setPattern(&pattern);
+drums.play();
+
+drums.trigger(1, 3);                    // plays an accented snare now
+drums.queuePattern(&otherPattern);      // starts at the end of the current pattern
+drums.recordHit(1, 2);                  // records at the nearest step (and plays it)
+```
+
+DrumMachine::setSong() and playSong() play a list of patterns, setErase() removes the hits of instruments while the
+playhead passes, setMetronome() adds a click on every beat. step(), songPosition(), hitCount() and outputLevel()
+are polled by the user interface (displays, playhead, pad activity, meters). Like the synthesizer, the drum machine
+mixes into one SoundGenerator channel (DrumMachine::channel(): its volume is the master volume) with a soft limiter.
+The mix has 16 bit resolution: enable the oversampled output (see @ref sound_oversampling) to keep it on the 8 bit DAC,
+otherwise the tails of the tones (bass drum, toms) become a buzzing square wave at their pitch. Without oversampling a
+noise gate (DrumMachine::setNoiseGate()) stops a voice when its tail falls to the last steps of the output.
+The @ref example_DrumMachine example is a complete drum machine with the drum controls of the GUI (see
+@ref gui_drum_controls).
 
