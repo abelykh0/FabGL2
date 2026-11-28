@@ -284,6 +284,7 @@
 #include "scene.h"
 #include "collisiondetector.h"
 #include "devdrivers/soundgen.h"
+#include "devdrivers/drummachine.h"
 #include "preferences.h"
 
 
@@ -318,6 +319,10 @@ using fabgl::PolySynth;
 using fabgl::LFOWaveform;
 using fabgl::SynthLFO;
 using fabgl::SamplesGenerator;
+using fabgl::DrumSample;
+using fabgl::DrumSampleError;
+using fabgl::DrumPattern;
+using fabgl::DrumMachine;
 using fabgl::WaveformGenerator;
 using fabgl::TermType;
 using fabgl::SupportedTerminals;

@@ -203,6 +203,14 @@ uint32_t uiDarkTheme::defaultStyleClass(uiObject * object)
     return uiThemeStyle::Graph;
   if (t.uiPianoKeyboard)
     return uiThemeStyle::PianoKeyboard;
+  if (t.uiFader)
+    return uiThemeStyle::Fader;
+  if (t.uiPad)
+    return uiThemeStyle::Pad;
+  if (t.uiSegmentDisplay)
+    return uiThemeStyle::SegmentDisplay;
+  if (t.uiStepGrid)
+    return uiThemeStyle::StepGrid;
   return 0;
 }
 
@@ -630,6 +638,81 @@ void uiDarkTheme::setStyle(uiObject * object, uint32_t styleClassID)
         s.noteNameColor        = ink(uiThemeInk::TextDim);
         s.cNoteNameColor       = ink(uiThemeInk::AccentDark);
         s.pressedTextColor     = ink(uiThemeInk::White);
+      }
+      break;
+
+    case uiThemeStyle::Fader:
+      if (type.uiFader) {
+        auto fader = (uiFader *) object;
+        setBorder(fader, 0, ink(uiThemeInk::Border), ink(uiThemeInk::Accent));
+        auto & s = fader->faderStyle();
+        s.backgroundColor    = fader->parentBackgroundColor();
+        s.slotColor          = ink(uiThemeInk::Black);
+        s.levelColor         = ink(uiThemeInk::Accent);
+        s.tickColor          = ink(uiThemeInk::Border);
+        s.capColor           = ink(uiThemeInk::Hover);
+        s.capEdgeColor       = ink(uiThemeInk::TextDim);
+        s.capLineColor       = ink(uiThemeInk::Text);
+        s.activeCapLineColor = ink(uiThemeInk::Accent);
+      }
+      break;
+
+    case uiThemeStyle::Pad:
+      if (type.uiPad) {
+        auto pad = (uiPad *) object;
+        setBorder(pad, 0, ink(uiThemeInk::Border), ink(uiThemeInk::Accent));
+        auto & s = pad->padStyle();
+        s.backgroundColor   = pad->parentBackgroundColor();
+        s.padColor          = ink(uiThemeInk::Card);
+        s.padBevelColor     = ink(uiThemeInk::Border);
+        s.padShadowColor    = ink(uiThemeInk::Border);
+        s.mouseOverPadColor = ink(uiThemeInk::Hover);
+        s.pressedPadColor   = ink(uiThemeInk::Accent);
+        s.litPadColor       = ink(uiThemeInk::AccentDark);
+        s.textFont          = smallFont();
+        s.textColor         = ink(uiThemeInk::Text);
+        s.pressedTextColor  = ink(uiThemeInk::White);
+        s.ledOnColor        = ink(uiThemeInk::Accent);
+        s.ledOffColor       = ink(uiThemeInk::Hover);
+        s.keyLabelColor     = ink(uiThemeInk::TextDim);
+      }
+      break;
+
+    case uiThemeStyle::SegmentDisplay:
+      if (type.uiSegmentDisplay) {
+        auto & s = ((uiSegmentDisplay *) object)->segmentDisplayStyle();
+        s.backgroundColor = ink(uiThemeInk::Black);
+        s.segmentColor    = ink(uiThemeInk::Red);
+        s.offSegmentColor = ink(uiThemeInk::Hover);
+        ((uiSegmentDisplay *) object)->segmentDisplayProps().showOffSegments = false;
+      }
+      break;
+
+    case uiThemeStyle::StepGrid:
+      if (type.uiStepGrid) {
+        auto grid = (uiStepGrid *) object;
+        setBorder(grid, 0, ink(uiThemeInk::Border), ink(uiThemeInk::Accent));
+        auto & s = grid->stepGridStyle();
+        s.backgroundColor              = grid->parentBackgroundColor();
+        s.cellColors[0]                = ink(uiThemeInk::Hover);
+        s.cellColors[1]                = ink(uiThemeInk::AccentDark);
+        s.cellColors[2]                = ink(uiThemeInk::Accent);
+        s.cellColors[3]                = ink(uiThemeInk::White);
+        s.groupCellColor               = ink(uiThemeInk::Border);
+        s.disabledCellColor            = ink(uiThemeInk::Card);
+        s.playheadColor                = ink(uiThemeInk::Text);
+        s.playheadCellColor            = ink(uiThemeInk::TextDim);
+        s.labelFont                    = smallFont();
+        s.labelBackgroundColor         = ink(uiThemeInk::Card);
+        s.labelColor                   = ink(uiThemeInk::Text);
+        s.mutedLabelColor              = ink(uiThemeInk::TextDim);
+        s.mutedMarkColor               = ink(uiThemeInk::Red);
+        s.selectedLabelBackgroundColor = ink(uiThemeInk::AccentDark);
+        s.selectedLabelColor           = ink(uiThemeInk::White);
+        s.activeLabelColor             = ink(uiThemeInk::Accent);
+        s.headerColor                  = ink(uiThemeInk::TextDim);
+        s.beatHeaderColor              = ink(uiThemeInk::Text);
+        s.cursorColor                  = ink(uiThemeInk::Accent);
       }
       break;
 

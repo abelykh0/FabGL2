@@ -6789,5 +6789,1182 @@ void uiPianoKeyboard::processEvent(uiEvent * event)
 
 
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// uiFader
+
+
+uiFader::uiFader(uiWindow * parent, const Point & pos, const Size & size, bool visible, uint32_t styleClassID)
+  : uiControl(parent, pos, size, visible, 0),
+    m_position(0),
+    m_min(0),
+    m_max(100),
+    m_default(0),
+    m_dragDelta(0)
+{
+  objectType().uiFader = true;
+
+  windowStyle().borderSize = 0;
+  windowProps().focusable  = true;
+
+  if (app()) {
+    m_faderStyle.adaptToDisplayColors(app()->displayColors());
+    if (app()->style() && (styleClassID || app()->style()->applyToUnstyled))
+      app()->style()->setStyle(this, styleClassID);
+  }
+}
+
+
+uiFader::~uiFader()
+{
+}
+
+
+void uiFader::setup(int min, int max, int defaultPosition)
+{
+  m_min      = min;
+  m_max      = imax(min + 1, max);
+  m_default  = iclamp(defaultPosition, m_min, m_max);
+  m_position = m_default;
+  onChange();
+  repaint();
+}
+
+
+void uiFader::setPosition(int value)
+{
+  value = iclamp(value, m_min, m_max);
+  if (value != m_position) {
+    m_position = value;
+    onChange();
+    repaint();
+  }
+}
+
+
+// travel of the cap start, in pixels
+int uiFader::travel()
+{
+  Rect r = uiControl::clientRect(uiOrigin::Window);
+  int len = m_faderProps.orientation == uiOrientation::Vertical ? r.height() : r.width();
+  return imax(1, len - m_faderProps.capLength);
+}
+
+
+// distance of the cap from the minimum end, in pixels
+int uiFader::capOffset()
+{
+  return (m_position - m_min) * travel() / (m_max - m_min);
+}
+
+
+int uiFader::positionAt(int offset)
+{
+  int t = travel();
+  offset = iclamp(offset, 0, t);
+  return m_min + (offset * (m_max - m_min) + t / 2) / t;
+}
+
+
+// offset of the cap start when the mouse is at x, y (window coordinates) while dragging
+int uiFader::mouseOffset(int x, int y)
+{
+  Rect r = uiControl::clientRect(uiOrigin::Window);
+  if (m_faderProps.orientation == uiOrientation::Vertical)
+    return r.Y1 + travel() - (y - m_dragDelta);
+  else
+    return x - m_dragDelta - r.X1;
+}
+
+
+Rect uiFader::capRect()
+{
+  Rect r   = uiControl::clientRect(uiOrigin::Window);
+  int  len = m_faderProps.capLength;
+  if (m_faderProps.orientation == uiOrientation::Vertical) {
+    int w  = m_faderProps.capWidth ? imin((int) m_faderProps.capWidth, r.width()) : r.width();
+    int x1 = r.X1 + (r.width() - w) / 2;
+    int y1 = r.Y1 + travel() - capOffset();
+    return Rect(x1, y1, x1 + w - 1, y1 + len - 1);
+  } else {
+    int h  = m_faderProps.capWidth ? imin((int) m_faderProps.capWidth, r.height()) : r.height();
+    int y1 = r.Y1 + (r.height() - h) / 2;
+    int x1 = r.X1 + capOffset();
+    return Rect(x1, y1, x1 + len - 1, y1 + h - 1);
+  }
+}
+
+
+void uiFader::paintFader()
+{
+  Rect r   = uiControl::clientRect(uiOrigin::Window);
+  auto cv  = canvas();
+  auto & s = m_faderStyle;
+  auto & p = m_faderProps;
+  bool vertical = p.orientation == uiOrientation::Vertical;
+  int  half = p.capLength / 2;
+  int  sw   = p.slotWidth;
+  Rect cap  = capRect();
+
+  cv->setBrushColor(s.backgroundColor);
+  cv->fillRectangle(r);
+
+  // scale ticks, at both sides of the slot (the first, the middle and the last are longer)
+  if (p.ticks > 1) {
+    cv->setPenColor(s.tickColor);
+    int t = travel();
+    for (int i = 0; i < p.ticks; ++i) {
+      bool major = i == 0 || i == p.ticks - 1 || i * 2 == p.ticks - 1;
+      if (vertical) {
+        int y     = r.Y1 + half + i * t / (p.ticks - 1);
+        int cx    = (r.X1 + r.X2) / 2;
+        int inner = sw / 2 + 2;
+        int len   = imax(2, (r.width() / 2 - inner - 1) * (major ? 1 : 2) / (major ? 1 : 3));
+        cv->drawLine(cx - inner - len, y, cx - inner, y);
+        cv->drawLine(cx + inner, y, cx + inner + len, y);
+      } else {
+        int x     = r.X1 + half + i * t / (p.ticks - 1);
+        int cy    = (r.Y1 + r.Y2) / 2;
+        int inner = sw / 2 + 2;
+        int len   = imax(2, (r.height() / 2 - inner - 1) * (major ? 1 : 2) / (major ? 1 : 3));
+        cv->drawLine(x, cy - inner - len, x, cy - inner);
+        cv->drawLine(x, cy + inner, x, cy + inner + len);
+      }
+    }
+  }
+
+  // slot and level
+  if (vertical) {
+    int  x1   = (r.X1 + r.X2) / 2 - sw / 2;
+    Rect slot = Rect(x1, r.Y1 + half, x1 + sw - 1, r.Y2 - half);
+    cv->setBrushColor(s.slotColor);
+    cv->fillRectangle(slot);
+    if (p.showLevel) {
+      cv->setBrushColor(s.levelColor);
+      cv->fillRectangle(slot.X1, (cap.Y1 + cap.Y2) / 2, slot.X2, slot.Y2);
+    }
+  } else {
+    int  y1   = (r.Y1 + r.Y2) / 2 - sw / 2;
+    Rect slot = Rect(r.X1 + half, y1, r.X2 - half, y1 + sw - 1);
+    cv->setBrushColor(s.slotColor);
+    cv->fillRectangle(slot);
+    if (p.showLevel) {
+      cv->setBrushColor(s.levelColor);
+      cv->fillRectangle(slot.X1, slot.Y1, (cap.X1 + cap.X2) / 2, slot.Y2);
+    }
+  }
+
+  // cap: bevel at the top and left side, a line across the middle
+  cv->setBrushColor(s.capColor);
+  cv->fillRectangle(cap);
+  cv->setPenColor(s.capEdgeColor);
+  cv->drawLine(cap.X1, cap.Y1, cap.X2, cap.Y1);
+  cv->drawLine(cap.X1, cap.Y1, cap.X1, cap.Y2);
+  bool active = app()->capturedMouseWindow() == this || hasFocus();
+  cv->setBrushColor(active ? s.activeCapLineColor : s.capLineColor);
+  if (vertical) {
+    int cy = (cap.Y1 + cap.Y2) / 2;
+    cv->fillRectangle(cap.X1 + 2, cy - (p.capLength >= 10 ? 1 : 0), cap.X2 - 2, cy);
+  } else {
+    int cx = (cap.X1 + cap.X2) / 2;
+    cv->fillRectangle(cx - (p.capLength >= 10 ? 1 : 0), cap.Y1 + 2, cx, cap.Y2 - 2);
+  }
+}
+
+
+void uiFader::handleKeyDown(uiKeyEventInfo const & key)
+{
+  int page = imax(1, (m_max - m_min) / 10);
+  switch (key.VK) {
+    case VK_UP:
+    case VK_KP_UP:
+    case VK_RIGHT:
+    case VK_KP_RIGHT:
+      setPosition(m_position + 1);
+      break;
+    case VK_DOWN:
+    case VK_KP_DOWN:
+    case VK_LEFT:
+    case VK_KP_LEFT:
+      setPosition(m_position - 1);
+      break;
+    case VK_PAGEUP:
+    case VK_KP_PAGEUP:
+      setPosition(m_position + page);
+      break;
+    case VK_PAGEDOWN:
+    case VK_KP_PAGEDOWN:
+      setPosition(m_position - page);
+      break;
+    case VK_HOME:
+    case VK_KP_HOME:
+      setPosition(m_max);
+      break;
+    case VK_END:
+    case VK_KP_END:
+      setPosition(m_min);
+      break;
+    default:
+      break;
+  }
+}
+
+
+void uiFader::processEvent(uiEvent * event)
+{
+  uiControl::processEvent(event);
+
+  switch (event->id) {
+
+    case UIEVT_PAINT:
+      beginPaint(event, uiControl::clientRect(uiOrigin::Window));
+      paintFader();
+      break;
+
+    case UIEVT_MOUSEBUTTONDOWN:
+      if (event->params.mouse.changedButton == 1) {
+        int  x   = event->params.mouse.status.X;
+        int  y   = event->params.mouse.status.Y;
+        Rect cap = capRect();
+        bool vertical = m_faderProps.orientation == uiOrientation::Vertical;
+        if (cap.contains(x, y))
+          m_dragDelta = vertical ? y - cap.Y1 : x - cap.X1;   // grab the cap where it has been clicked
+        else {
+          m_dragDelta = m_faderProps.capLength / 2;           // the cap jumps to the mouse
+          setPosition(positionAt(mouseOffset(x, y)));
+        }
+        repaint();
+      }
+      break;
+
+    case UIEVT_MOUSEMOVE:
+      if (app()->capturedMouseWindow() == this)
+        setPosition(positionAt(mouseOffset(event->params.mouse.status.X, event->params.mouse.status.Y)));
+      break;
+
+    case UIEVT_MOUSEBUTTONUP:
+      repaint();
+      break;
+
+    case UIEVT_MOUSEWHEEL:
+      setPosition(m_position - event->params.mouse.status.wheelDelta * imax(1, (m_max - m_min) / 50));
+      break;
+
+    case UIEVT_DBLCLICK:
+      setPosition(m_default);
+      break;
+
+    case UIEVT_KEYDOWN:
+      handleKeyDown(event->params.key);
+      break;
+
+    case UIEVT_SETFOCUS:
+    case UIEVT_KILLFOCUS:
+      repaint();
+      break;
+
+    default:
+      break;
+  }
+}
+
+
+// uiFader
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// uiPad
+
+
+uiPad::uiPad(uiWindow * parent, char const * text, const Point & pos, const Size & size, bool visible, uint32_t styleClassID)
+  : uiControl(parent, pos, size, visible, 0),
+    m_text(nullptr),
+    m_keyLabel(nullptr),
+    m_led(false),
+    m_lit(false),
+    m_pressed(false)
+{
+  objectType().uiPad = true;
+
+  windowStyle().borderSize = 0;
+  windowProps().focusable  = true;
+
+  replaceString(m_text, text);
+
+  if (app()) {
+    m_padStyle.adaptToDisplayColors(app()->displayColors());
+    if (app()->style() && (styleClassID || app()->style()->applyToUnstyled))
+      app()->style()->setStyle(this, styleClassID);
+  }
+}
+
+
+uiPad::~uiPad()
+{
+  free(m_text);
+  free(m_keyLabel);
+}
+
+
+void uiPad::setText(char const * value)
+{
+  replaceString(m_text, value);
+  repaint();
+}
+
+
+void uiPad::setKeyLabel(char const * value)
+{
+  if (value && value[0])
+    replaceString(m_keyLabel, value);
+  else {
+    free(m_keyLabel);
+    m_keyLabel = nullptr;
+  }
+  repaint();
+}
+
+
+void uiPad::setLed(bool value)
+{
+  if (value != m_led) {
+    m_led = value;
+    repaint();
+  }
+}
+
+
+void uiPad::setLit(bool value)
+{
+  if (value != m_lit) {
+    m_lit = value;
+    repaint();
+  }
+}
+
+
+void uiPad::press(bool value)
+{
+  if (value != m_pressed) {
+    m_pressed = value;
+    repaint();
+    if (value)
+      onPress();
+    else
+      onRelease();
+  }
+}
+
+
+void uiPad::paintPad()
+{
+  Rect r   = uiControl::clientRect(uiOrigin::Window);
+  auto cv  = canvas();
+  auto & s = m_padStyle;
+  auto & p = m_padProps;
+
+  cv->setBrushColor(s.backgroundColor);
+  cv->fillRectangle(r);
+
+  // pad with a bevel (inverted when pressed)
+  Rect pad = r;
+  bool down = m_pressed || m_lit;
+  cv->setBrushColor(m_pressed ? s.pressedPadColor : (m_lit ? s.litPadColor : (isMouseOver() ? s.mouseOverPadColor : s.padColor)));
+  cv->fillRectangle(pad);
+  cv->setPenColor(m_pressed ? s.padShadowColor : s.padBevelColor);
+  cv->drawLine(pad.X1, pad.Y1, pad.X2, pad.Y1);
+  cv->drawLine(pad.X1, pad.Y1, pad.X1, pad.Y2);
+  cv->setPenColor(m_pressed ? s.padBevelColor : s.padShadowColor);
+  cv->drawLine(pad.X1, pad.Y2, pad.X2, pad.Y2);
+  cv->drawLine(pad.X2, pad.Y1, pad.X2, pad.Y2);
+  if (hasFocus()) {
+    cv->setPenColor(s.pressedPadColor);
+    cv->drawRectangle(pad.X1 + 1, pad.Y1 + 1, pad.X2 - 1, pad.Y2 - 1);
+  }
+
+  // led
+  Rect textArea = Rect(pad.X1 + 2, pad.Y1 + 2, pad.X2 - 2, pad.Y2 - 2);
+  if (p.led == uiPadLed::Top) {
+    int w  = imin(pad.width() / 2, 16);
+    int x1 = (pad.X1 + pad.X2 + 1 - w) / 2;
+    cv->setBrushColor(m_led ? s.ledOnColor : s.ledOffColor);
+    cv->fillRectangle(x1, pad.Y1 + 4, x1 + w - 1, pad.Y1 + 4 + p.ledSize - 1);
+    textArea.Y1 = pad.Y1 + 4 + p.ledSize + 1;
+  } else if (p.led == uiPadLed::Left) {
+    int y1 = (pad.Y1 + pad.Y2 + 1 - p.ledSize) / 2;
+    cv->setBrushColor(m_led ? s.ledOnColor : s.ledOffColor);
+    cv->fillRectangle(pad.X1 + 5, y1, pad.X1 + 5 + p.ledSize - 1, y1 + p.ledSize - 1);
+    textArea.X1 = pad.X1 + 5 + p.ledSize + 2;
+  }
+
+  // key label
+  if (m_keyLabel) {
+    auto font = s.keyLabelFont;
+    int  w    = cv->textExtent(font, m_keyLabel);
+    int  x, y;
+    switch (p.keyLabelPos) {
+      case uiPadKeyLabel::TopLeft:
+      case uiPadKeyLabel::BottomLeft:
+        x = textArea.X1;
+        break;
+      default:
+        x = textArea.X2 - w;
+        break;
+    }
+    switch (p.keyLabelPos) {
+      case uiPadKeyLabel::TopLeft:
+      case uiPadKeyLabel::TopRight:
+        y = textArea.Y1;
+        textArea.Y1 += font->height;
+        break;
+      case uiPadKeyLabel::BottomLeft:
+      case uiPadKeyLabel::BottomRight:
+        y = textArea.Y2 + 1 - font->height;
+        textArea.Y2 -= font->height;
+        break;
+      default:  // Right
+        y = (textArea.Y1 + textArea.Y2 + 1 - font->height) / 2;
+        textArea.X2 = x - 2;
+        break;
+    }
+    resetGlyphOptions(cv, false);
+    cv->setPenColor(s.keyLabelColor);
+    cv->drawText(font, x, y, m_keyLabel);
+  }
+
+  // text lines, centered
+  if (m_text && m_text[0]) {
+    auto font  = s.textFont;
+    int  lines = 1;
+    for (auto c = m_text; *c; ++c)
+      if (*c == '\n')
+        ++lines;
+    int  y  = (textArea.Y1 + textArea.Y2 + 1 - lines * font->height) / 2;
+    int  cx = (textArea.X1 + textArea.X2 + 1) / 2;
+    char line[32];
+    for (auto c = m_text; *c; ) {
+      int len = 0;
+      while (*c && *c != '\n') {
+        if (len < (int) sizeof(line) - 1)
+          line[len++] = *c;
+        ++c;
+      }
+      line[len] = 0;
+      if (*c == '\n')
+        ++c;
+      drawCenteredText(cv, font, down ? s.pressedTextColor : s.textColor, cx, y, line);
+      y += font->height;
+    }
+  }
+}
+
+
+void uiPad::processEvent(uiEvent * event)
+{
+  uiControl::processEvent(event);
+
+  switch (event->id) {
+
+    case UIEVT_PAINT:
+      beginPaint(event, uiControl::clientRect(uiOrigin::Window));
+      paintPad();
+      break;
+
+    case UIEVT_MOUSEBUTTONDOWN:
+      if (event->params.mouse.changedButton == 1)
+        press(true);
+      break;
+
+    case UIEVT_MOUSEBUTTONUP:
+      if (event->params.mouse.changedButton == 1)
+        press(false);
+      break;
+
+    case UIEVT_MOUSEENTER:
+    case UIEVT_MOUSELEAVE:
+    case UIEVT_SETFOCUS:
+      repaint();
+      break;
+
+    case UIEVT_KILLFOCUS:
+      press(false);
+      repaint();
+      break;
+
+    case UIEVT_KEYDOWN:
+      if (event->params.key.VK == VK_SPACE || event->params.key.VK == VK_RETURN || event->params.key.VK == VK_KP_ENTER)
+        press(true);
+      break;
+
+    case UIEVT_KEYUP:
+      if (event->params.key.VK == VK_SPACE || event->params.key.VK == VK_RETURN || event->params.key.VK == VK_KP_ENTER)
+        press(false);
+      break;
+
+    default:
+      break;
+  }
+}
+
+
+// uiPad
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// uiSegmentDisplay
+
+
+static constexpr uint8_t SEG_A = 0x01, SEG_B = 0x02, SEG_C = 0x04, SEG_D = 0x08, SEG_E = 0x10, SEG_F = 0x20, SEG_G = 0x40, SEG_DP = 0x80;
+
+
+uiSegmentDisplay::uiSegmentDisplay(uiWindow * parent, const Point & pos, const Size & size, int digits, bool visible, uint32_t styleClassID)
+  : uiControl(parent, pos, size, visible, 0),
+    m_digits(imax(1, digits))
+{
+  objectType().uiSegmentDisplay = true;
+
+  windowStyle().borderSize = 0;
+  windowProps().focusable  = false;
+
+  m_segments = (uint8_t *) calloc(m_digits, 1);
+
+  if (app()) {
+    m_segmentDisplayStyle.adaptToDisplayColors(app()->displayColors());
+    if (app()->style() && (styleClassID || app()->style()->applyToUnstyled))
+      app()->style()->setStyle(this, styleClassID);
+  }
+}
+
+
+uiSegmentDisplay::~uiSegmentDisplay()
+{
+  free(m_segments);
+}
+
+
+uint8_t uiSegmentDisplay::charSegments(char c)
+{
+  static const uint8_t DIGITS[10] = {
+    SEG_A | SEG_B | SEG_C | SEG_D | SEG_E | SEG_F,           // 0
+    SEG_B | SEG_C,                                           // 1
+    SEG_A | SEG_B | SEG_D | SEG_E | SEG_G,                   // 2
+    SEG_A | SEG_B | SEG_C | SEG_D | SEG_G,                   // 3
+    SEG_B | SEG_C | SEG_F | SEG_G,                           // 4
+    SEG_A | SEG_C | SEG_D | SEG_F | SEG_G,                   // 5
+    SEG_A | SEG_C | SEG_D | SEG_E | SEG_F | SEG_G,           // 6
+    SEG_A | SEG_B | SEG_C,                                   // 7
+    SEG_A | SEG_B | SEG_C | SEG_D | SEG_E | SEG_F | SEG_G,   // 8
+    SEG_A | SEG_B | SEG_C | SEG_D | SEG_F | SEG_G,           // 9
+  };
+  if (c >= '0' && c <= '9')
+    return DIGITS[c - '0'];
+  switch (c) {
+    case 'A': case 'a': return SEG_A | SEG_B | SEG_C | SEG_E | SEG_F | SEG_G;
+    case 'B': case 'b': return SEG_C | SEG_D | SEG_E | SEG_F | SEG_G;
+    case 'C':           return SEG_A | SEG_D | SEG_E | SEG_F;
+    case 'c':           return SEG_D | SEG_E | SEG_G;
+    case 'D': case 'd': return SEG_B | SEG_C | SEG_D | SEG_E | SEG_G;
+    case 'E': case 'e': return SEG_A | SEG_D | SEG_E | SEG_F | SEG_G;
+    case 'F': case 'f': return SEG_A | SEG_E | SEG_F | SEG_G;
+    case 'G': case 'g': return SEG_A | SEG_C | SEG_D | SEG_E | SEG_F;
+    case 'H':           return SEG_B | SEG_C | SEG_E | SEG_F | SEG_G;
+    case 'h':           return SEG_C | SEG_E | SEG_F | SEG_G;
+    case 'I': case 'i': return SEG_E | SEG_F;
+    case 'J': case 'j': return SEG_B | SEG_C | SEG_D | SEG_E;
+    case 'L': case 'l': return SEG_D | SEG_E | SEG_F;
+    case 'N': case 'n': return SEG_C | SEG_E | SEG_G;
+    case 'O':           return DIGITS[0];
+    case 'o':           return SEG_C | SEG_D | SEG_E | SEG_G;
+    case 'P': case 'p': return SEG_A | SEG_B | SEG_E | SEG_F | SEG_G;
+    case 'R': case 'r': return SEG_E | SEG_G;
+    case 'S': case 's': return DIGITS[5];
+    case 'T': case 't': return SEG_D | SEG_E | SEG_F | SEG_G;
+    case 'U':           return SEG_B | SEG_C | SEG_D | SEG_E | SEG_F;
+    case 'u':           return SEG_C | SEG_D | SEG_E;
+    case 'Y': case 'y': return SEG_B | SEG_C | SEG_D | SEG_F | SEG_G;
+    case '-':           return SEG_G;
+    case '_':           return SEG_D;
+    case '=':           return SEG_D | SEG_G;
+    default:            return 0;
+  }
+}
+
+
+void uiSegmentDisplay::setText(char const * value)
+{
+  // characters to cells (a '.' goes to the previous cell), right aligned
+  uint8_t cells[32];
+  int     count = 0;
+  for (auto c = value ? value : ""; *c && count < (int) sizeof(cells); ++c) {
+    if (*c == '.' && count > 0 && !(cells[count - 1] & SEG_DP))
+      cells[count - 1] |= SEG_DP;
+    else
+      cells[count++] = *c == '.' ? SEG_DP : charSegments(*c);
+  }
+  bool changed = false;
+  for (int i = 0; i < m_digits; ++i) {
+    int     src = count - m_digits + i;
+    uint8_t seg = src >= 0 ? cells[src] : 0;
+    if (seg != m_segments[i]) {
+      m_segments[i] = seg;
+      changed = true;
+    }
+  }
+  if (changed)
+    repaint();
+}
+
+
+void uiSegmentDisplay::setTextFmt(const char * format, ...)
+{
+  char text[32];
+  va_list ap;
+  va_start(ap, format);
+  vsnprintf(text, sizeof(text), format, ap);
+  va_end(ap);
+  setText(text);
+}
+
+
+void uiSegmentDisplay::setNumber(int value, bool leadingZeros)
+{
+  char text[16];
+  if (leadingZeros)
+    snprintf(text, sizeof(text), "%0*d", m_digits, value);
+  else
+    snprintf(text, sizeof(text), "%d", value);
+  setText(text);
+}
+
+
+void uiSegmentDisplay::paintDigit(int x, int y, int width, int height, uint8_t segments)
+{
+  auto cv  = canvas();
+  auto & s = m_segmentDisplayStyle;
+  auto & p = m_segmentDisplayProps;
+  bool showOff = p.showOffSegments;
+
+  int t  = p.thickness ? p.thickness : imax(2, height / 9);
+  int ht = imax(1, t / 2);
+  int g  = 1;   // gap between segments
+  int xL = x + ht, xR = x + width - 1 - ht;
+  int yT = y + ht, yB = y + height - 1 - ht, yM = (yT + yB) / 2;
+
+  // slant: points higher in the digit are shifted to the right
+  auto sx = [&](int px, int py) { return p.slant ? px + p.slant * (y + height - 1 - py) / imax(1, height - 1) : px; };
+
+  auto horizontal = [&](int py, bool on) {
+    if (!on && !showOff)
+      return;
+    Point pts[6] = { Point(sx(xL + g, py), py),           Point(sx(xL + g + ht, py - ht), py - ht), Point(sx(xR - g - ht, py - ht), py - ht),
+                     Point(sx(xR - g, py), py),           Point(sx(xR - g - ht, py + ht), py + ht), Point(sx(xL + g + ht, py + ht), py + ht) };
+    cv->setBrushColor(on ? s.segmentColor : s.offSegmentColor);
+    cv->setPenColor(on ? s.segmentColor : s.offSegmentColor);
+    cv->fillPath(pts, 6);
+    cv->drawPath(pts, 6);
+  };
+
+  auto vertical = [&](int px, int y1, int y2, bool on) {
+    if (!on && !showOff)
+      return;
+    Point pts[6] = { Point(sx(px, y1 + g), y1 + g),           Point(sx(px + ht, y1 + g + ht), y1 + g + ht), Point(sx(px + ht, y2 - g - ht), y2 - g - ht),
+                     Point(sx(px, y2 - g), y2 - g),           Point(sx(px - ht, y2 - g - ht), y2 - g - ht), Point(sx(px - ht, y1 + g + ht), y1 + g + ht) };
+    cv->setBrushColor(on ? s.segmentColor : s.offSegmentColor);
+    cv->setPenColor(on ? s.segmentColor : s.offSegmentColor);
+    cv->fillPath(pts, 6);
+    cv->drawPath(pts, 6);
+  };
+
+  horizontal(yT, segments & SEG_A);
+  vertical(xR, yT, yM, segments & SEG_B);
+  vertical(xR, yM, yB, segments & SEG_C);
+  horizontal(yB, segments & SEG_D);
+  vertical(xL, yM, yB, segments & SEG_E);
+  vertical(xL, yT, yM, segments & SEG_F);
+  horizontal(yM, segments & SEG_G);
+
+  // decimal point, at the right of the digit
+  bool dp = segments & SEG_DP;
+  if (dp || showOff) {
+    cv->setBrushColor(dp ? s.segmentColor : s.offSegmentColor);
+    int px = x + width + 1;
+    cv->fillRectangle(px, yB - ht, px + t - 1, yB - ht + t - 1);
+  }
+}
+
+
+void uiSegmentDisplay::paintSegmentDisplay()
+{
+  Rect r  = uiControl::clientRect(uiOrigin::Window);
+  auto cv = canvas();
+
+  cv->setBrushColor(m_segmentDisplayStyle.backgroundColor);
+  cv->fillRectangle(r);
+
+  // every digit has a cell: the digit and, at its right, the decimal point
+  int margin = imax(2, r.height() / 8);
+  int height = r.height() - margin * 2;
+  int t      = m_segmentDisplayProps.thickness ? m_segmentDisplayProps.thickness : imax(2, height / 9);
+  int cellW  = (r.width() - margin * 2) / m_digits;
+  int width  = imin(cellW - t - 3, height * 11 / 20);
+  int x      = r.X2 - margin - m_digits * cellW + 1 + (cellW - width - t - 2) / 2;
+  for (int i = 0; i < m_digits; ++i, x += cellW)
+    paintDigit(x, r.Y1 + margin, width, height, m_segments[i]);
+}
+
+
+void uiSegmentDisplay::processEvent(uiEvent * event)
+{
+  uiControl::processEvent(event);
+
+  if (event->id == UIEVT_PAINT) {
+    beginPaint(event, uiControl::clientRect(uiOrigin::Window));
+    paintSegmentDisplay();
+  }
+}
+
+
+// uiSegmentDisplay
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// uiStepGrid
+
+
+uiStepGrid::uiStepGrid(uiWindow * parent, const Point & pos, const Size & size, int rows, int columns, bool visible, uint32_t styleClassID)
+  : uiControl(parent, pos, size, visible, 0),
+    m_rows(imax(1, rows)),
+    m_columns(imax(1, columns)),
+    m_selectedRow(-1),
+    m_playhead(-1),
+    m_activeColumns(imax(1, columns)),
+    m_dragValue(-1),
+    m_cursorRow(0),
+    m_cursorColumn(0)
+{
+  objectType().uiStepGrid = true;
+
+  windowStyle().borderSize = 0;
+  windowProps().focusable  = true;
+
+  m_cells    = (uint8_t *) calloc(m_rows * m_columns, 1);
+  m_rowFlags = (uint8_t *) calloc(m_rows, 1);
+  m_labels   = (char * *) calloc(m_rows, sizeof(char *));
+
+  if (app()) {
+    m_stepGridStyle.adaptToDisplayColors(app()->displayColors());
+    if (app()->style() && (styleClassID || app()->style()->applyToUnstyled))
+      app()->style()->setStyle(this, styleClassID);
+  }
+}
+
+
+uiStepGrid::~uiStepGrid()
+{
+  for (int i = 0; i < m_rows; ++i)
+    free(m_labels[i]);
+  free(m_labels);
+  free(m_rowFlags);
+  free(m_cells);
+}
+
+
+int uiStepGrid::columnWidth()
+{
+  Rect r      = uiControl::clientRect(uiOrigin::Window);
+  auto & p    = m_stepGridProps;
+  int  gs     = imax(1, (int) p.groupSize);
+  int  groups = (m_columns + gs - 1) / gs;
+  int  width  = r.width() - (p.labelWidth ? p.labelWidth + p.cellGap * 2 : 0);
+  return imax(1, (width - (m_columns - 1) * p.cellGap - (groups - 1) * p.groupGap) / m_columns);
+}
+
+
+int uiStepGrid::columnX(int column)
+{
+  Rect r   = uiControl::clientRect(uiOrigin::Window);
+  auto & p = m_stepGridProps;
+  int  x0  = r.X1 + (p.labelWidth ? p.labelWidth + p.cellGap * 2 : 0);
+  return x0 + column * (columnWidth() + p.cellGap) + column / imax(1, (int) p.groupSize) * p.groupGap;
+}
+
+
+int uiStepGrid::rowHeight()
+{
+  Rect r   = uiControl::clientRect(uiOrigin::Window);
+  auto & p = m_stepGridProps;
+  int  height = r.height() - (p.headerHeight ? p.headerHeight + p.cellGap : 0);
+  return imax(1, (height - (m_rows - 1) * p.cellGap) / m_rows);
+}
+
+
+int uiStepGrid::rowY(int row)
+{
+  Rect r   = uiControl::clientRect(uiOrigin::Window);
+  auto & p = m_stepGridProps;
+  return r.Y1 + (p.headerHeight ? p.headerHeight + p.cellGap : 0) + row * (rowHeight() + p.cellGap);
+}
+
+
+Rect uiStepGrid::cellRect(int row, int column)
+{
+  int x = columnX(column), y = rowY(row);
+  return Rect(x, y, x + columnWidth() - 1, y + rowHeight() - 1);
+}
+
+
+// row = -1 and column >= 0: header; column = -1 and row >= 0: label
+bool uiStepGrid::cellAt(int x, int y, int * row, int * column)
+{
+  auto & p = m_stepGridProps;
+  int  rh  = rowHeight(), cw = columnWidth();
+  *row = *column = -1;
+  for (int i = 0; i < m_rows; ++i) {
+    int ry = rowY(i);
+    if (y >= ry && y < ry + rh) {
+      *row = i;
+      break;
+    }
+  }
+  if (p.labelWidth && x < columnX(0) - p.cellGap)
+    return *row >= 0;
+  for (int i = 0; i < m_columns; ++i) {
+    int cx = columnX(i);
+    if (x >= cx && x < cx + cw) {
+      *column = i;
+      break;
+    }
+  }
+  return *row >= 0 || *column >= 0;
+}
+
+
+void uiStepGrid::setCell(int row, int column, int value, bool repaint)
+{
+  if (row < 0 || row >= m_rows || column < 0 || column >= m_columns)
+    return;
+  value = iclamp(value, 0, imax(1, m_stepGridProps.levels - 1));
+  auto & c = m_cells[row * m_columns + column];
+  if (c != value) {
+    c = value;
+    if (repaint)
+      uiWindow::repaint(cellRect(row, column));
+  }
+}
+
+
+static Rect labelRect(Rect const & r, int y, int height, int width)
+{
+  return Rect(r.X1, y, r.X1 + width - 1, y + height - 1);
+}
+
+
+void uiStepGrid::setRowLabel(int row, char const * text)
+{
+  if (row >= 0 && row < m_rows) {
+    replaceString(m_labels[row], text);
+    if (m_stepGridProps.labelWidth)
+      uiWindow::repaint(labelRect(uiControl::clientRect(uiOrigin::Window), rowY(row), rowHeight(), m_stepGridProps.labelWidth));
+  }
+}
+
+
+void uiStepGrid::setRowMuted(int row, bool value)
+{
+  if (row >= 0 && row < m_rows && rowMuted(row) != value) {
+    m_rowFlags[row] ^= FLAG_MUTED;
+    if (m_stepGridProps.labelWidth)
+      uiWindow::repaint(labelRect(uiControl::clientRect(uiOrigin::Window), rowY(row), rowHeight(), m_stepGridProps.labelWidth));
+  }
+}
+
+
+void uiStepGrid::setRowActive(int row, bool value)
+{
+  if (row >= 0 && row < m_rows && ((m_rowFlags[row] & FLAG_ACTIVE) != 0) != value) {
+    m_rowFlags[row] ^= FLAG_ACTIVE;
+    if (m_stepGridProps.labelWidth)
+      uiWindow::repaint(labelRect(uiControl::clientRect(uiOrigin::Window), rowY(row), rowHeight(), m_stepGridProps.labelWidth));
+  }
+}
+
+
+void uiStepGrid::selectRow(int row)
+{
+  if (row != m_selectedRow) {
+    int old = m_selectedRow;
+    m_selectedRow = row;
+    Rect r = uiControl::clientRect(uiOrigin::Window);
+    for (int i : { old, row })
+      if (i >= 0 && i < m_rows && m_stepGridProps.labelWidth)
+        uiWindow::repaint(labelRect(r, rowY(i), rowHeight(), m_stepGridProps.labelWidth));
+  }
+}
+
+
+void uiStepGrid::repaintColumn(int column)
+{
+  if (column >= 0 && column < m_columns) {
+    Rect r = uiControl::clientRect(uiOrigin::Window);
+    int  x = columnX(column);
+    uiWindow::repaint(Rect(x, r.Y1, x + columnWidth() - 1, r.Y2));
+  }
+}
+
+
+void uiStepGrid::setPlayhead(int column)
+{
+  if (column != m_playhead) {
+    int old = m_playhead;
+    m_playhead = column;
+    repaintColumn(old);
+    repaintColumn(column);
+  }
+}
+
+
+void uiStepGrid::setActiveColumns(int value)
+{
+  value = iclamp(value, 0, m_columns);
+  if (value != m_activeColumns) {
+    m_activeColumns = value;
+    repaint();
+  }
+}
+
+
+void uiStepGrid::paintHeader(int column)
+{
+  auto & p = m_stepGridProps;
+  auto & s = m_stepGridStyle;
+  auto cv  = canvas();
+  Rect r   = uiControl::clientRect(uiOrigin::Window);
+  int  x   = columnX(column), cw = columnWidth();
+  int  gs  = imax(1, (int) p.groupSize);
+  char num[8];
+  snprintf(num, sizeof(num), "%d", column + p.firstNumber);
+  RGB888 color = column == m_playhead ? s.playheadColor : (column % gs == 0 ? s.beatHeaderColor : s.headerColor);
+  if (column >= m_activeColumns)
+    color = s.headerColor;
+  drawCenteredText(cv, s.labelFont, color, x + cw / 2, r.Y1 + (p.headerHeight - s.labelFont->height) / 2, num);
+}
+
+
+void uiStepGrid::paintLabel(int row)
+{
+  auto & p = m_stepGridProps;
+  auto & s = m_stepGridStyle;
+  auto cv  = canvas();
+  Rect lr  = labelRect(uiControl::clientRect(uiOrigin::Window), rowY(row), rowHeight(), p.labelWidth);
+  bool selected = row == m_selectedRow;
+  bool muted    = rowMuted(row);
+  cv->setBrushColor(selected ? s.selectedLabelBackgroundColor : s.labelBackgroundColor);
+  cv->fillRectangle(lr);
+  // activity / mute mark at the right side
+  int mark = imax(3, imin(lr.height() - 4, 6));
+  if (m_rowFlags[row] & (FLAG_ACTIVE | FLAG_MUTED)) {
+    cv->setBrushColor((m_rowFlags[row] & FLAG_ACTIVE) ? s.activeLabelColor : s.mutedMarkColor);
+    int my = (lr.Y1 + lr.Y2 + 1 - mark) / 2;
+    cv->fillRectangle(lr.X2 - 2 - mark + 1, my, lr.X2 - 2, my + mark - 1);
+  }
+  if (m_labels[row]) {
+    resetGlyphOptions(cv);
+    cv->setPenColor(muted ? s.mutedLabelColor : (selected ? s.selectedLabelColor : s.labelColor));
+    cv->drawText(s.labelFont, lr.X1 + 4, lr.Y1 + (lr.height() - s.labelFont->height) / 2, m_labels[row]);
+  }
+}
+
+
+void uiStepGrid::paintCell(int row, int column)
+{
+  auto & p = m_stepGridProps;
+  auto & s = m_stepGridStyle;
+  auto cv  = canvas();
+  Rect cr  = cellRect(row, column);
+  int  v   = cell(row, column);
+  bool active = column < m_activeColumns;
+  RGB888 color;
+  if (!active)
+    color = s.disabledCellColor;
+  else if (v)
+    color = s.cellColors[v & 3];
+  else if (column == m_playhead)
+    color = s.playheadCellColor;
+  else
+    color = (column / imax(1, (int) p.groupSize)) & 1 ? s.groupCellColor : s.cellColors[0];
+  cv->setBrushColor(color);
+  cv->fillRectangle(cr);
+  if (active && column == m_playhead) {
+    cv->setPenColor(s.playheadColor);
+    cv->drawRectangle(cr);
+  }
+  if (hasFocus() && row == m_cursorRow && column == m_cursorColumn) {
+    cv->setPenColor(s.cursorColor);
+    cv->drawRectangle(cr.X1 + 1, cr.Y1 + 1, cr.X2 - 1, cr.Y2 - 1);
+  }
+}
+
+
+// paints only the parts that intersect updateRect
+void uiStepGrid::paintStepGrid(Rect const & updateRect)
+{
+  auto & p = m_stepGridProps;
+  auto cv  = canvas();
+  Rect r   = uiControl::clientRect(uiOrigin::Window);
+
+  cv->setBrushColor(m_stepGridStyle.backgroundColor);
+  cv->fillRectangle(r.intersection(updateRect));
+
+  int cw = columnWidth(), rh = rowHeight();
+
+  if (p.headerHeight)
+    for (int c = 0; c < m_columns; ++c) {
+      int x = columnX(c);
+      if (Rect(x, r.Y1, x + cw - 1, r.Y1 + p.headerHeight - 1).intersects(updateRect))
+        paintHeader(c);
+    }
+
+  for (int row = 0; row < m_rows; ++row) {
+    int y = rowY(row);
+    if (y > updateRect.Y2 || y + rh - 1 < updateRect.Y1)
+      continue;
+    if (p.labelWidth && labelRect(r, y, rh, p.labelWidth).intersects(updateRect))
+      paintLabel(row);
+    for (int c = 0; c < m_columns; ++c) {
+      int x = columnX(c);
+      if (x <= updateRect.X2 && x + cw - 1 >= updateRect.X1)
+        paintCell(row, c);
+    }
+  }
+}
+
+
+// a change made by the user
+void uiStepGrid::changeCell(int row, int column, int value)
+{
+  if (row < 0 || column < 0 || column >= m_activeColumns || cell(row, column) == value)
+    return;
+  setCell(row, column, value);
+  onCellChange(row, column);
+}
+
+
+void uiStepGrid::handleKeyDown(uiKeyEventInfo const & key)
+{
+  int  row = m_cursorRow, column = m_cursorColumn;
+  int  maxValue = imax(1, m_stepGridProps.levels - 1);
+  int  v   = cell(row, column);
+  switch (key.VK) {
+    case VK_UP:    case VK_KP_UP:    row    = imax(0, row - 1); break;
+    case VK_DOWN:  case VK_KP_DOWN:  row    = imin(m_rows - 1, row + 1); break;
+    case VK_LEFT:  case VK_KP_LEFT:  column = imax(0, column - 1); break;
+    case VK_RIGHT: case VK_KP_RIGHT: column = imin(m_columns - 1, column + 1); break;
+    case VK_SPACE:
+      changeCell(row, column, v ? 0 : iclamp(m_stepGridProps.clickValue, 1, maxValue));
+      break;
+    case VK_PLUS:  case VK_KP_PLUS:
+      changeCell(row, column, imin(maxValue, v + 1));
+      break;
+    case VK_MINUS: case VK_KP_MINUS:
+      changeCell(row, column, imax(0, v - 1));
+      break;
+    default:
+      break;
+  }
+  if (row != m_cursorRow || column != m_cursorColumn) {
+    int oldRow = m_cursorRow, oldColumn = m_cursorColumn;
+    m_cursorRow    = row;
+    m_cursorColumn = column;
+    uiWindow::repaint(cellRect(oldRow, oldColumn));
+    uiWindow::repaint(cellRect(row, column));
+  }
+}
+
+
+void uiStepGrid::processEvent(uiEvent * event)
+{
+  uiControl::processEvent(event);
+
+  switch (event->id) {
+
+    case UIEVT_PAINT:
+      beginPaint(event, uiControl::clientRect(uiOrigin::Window));
+      paintStepGrid(event->params.rect);
+      break;
+
+    case UIEVT_MOUSEBUTTONDOWN:
+    {
+      int row, column;
+      int button = event->params.mouse.changedButton;
+      if (!cellAt(event->params.mouse.status.X, event->params.mouse.status.Y, &row, &column) || row < 0)
+        break;
+      if (column < 0) {
+        onLabelClick(row, button);
+        break;
+      }
+      int maxValue = imax(1, m_stepGridProps.levels - 1);
+      int v = cell(row, column);
+      if (button == 1) {
+        m_dragValue = v ? 0 : iclamp(m_stepGridProps.clickValue, 1, maxValue);
+        changeCell(row, column, m_dragValue);
+      } else if (button == 3 && v)
+        changeCell(row, column, v % maxValue + 1);   // cycles 1..maxValue
+      if (row != m_cursorRow || column != m_cursorColumn) {
+        int oldRow = m_cursorRow, oldColumn = m_cursorColumn;
+        m_cursorRow    = row;
+        m_cursorColumn = column;
+        uiWindow::repaint(cellRect(oldRow, oldColumn));
+      }
+      break;
+    }
+
+    case UIEVT_MOUSEMOVE:
+      if (m_dragValue >= 0 && app()->capturedMouseWindow() == this) {
+        int row, column;
+        if (cellAt(event->params.mouse.status.X, event->params.mouse.status.Y, &row, &column) && row >= 0 && column >= 0)
+          changeCell(row, column, m_dragValue);
+      }
+      break;
+
+    case UIEVT_MOUSEBUTTONUP:
+      m_dragValue = -1;
+      break;
+
+    case UIEVT_MOUSEWHEEL:
+    {
+      int row, column;
+      if (cellAt(event->params.mouse.status.X, event->params.mouse.status.Y, &row, &column) && row >= 0 && column >= 0) {
+        int v = cell(row, column);
+        if (v)
+          changeCell(row, column, iclamp(v - event->params.mouse.status.wheelDelta, 1, imax(1, m_stepGridProps.levels - 1)));
+      }
+      break;
+    }
+
+    case UIEVT_KEYDOWN:
+      handleKeyDown(event->params.key);
+      break;
+
+    case UIEVT_SETFOCUS:
+    case UIEVT_KILLFOCUS:
+      uiWindow::repaint(cellRect(m_cursorRow, m_cursorColumn));
+      break;
+
+    default:
+      break;
+  }
+}
+
+
+// uiStepGrid
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+
 } // end of namespace
 

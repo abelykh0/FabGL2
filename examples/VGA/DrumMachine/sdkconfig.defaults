@@ -1,0 +1,34 @@
+# FabGL2 example - ESP-IDF configuration defaults
+CONFIG_IDF_TARGET="esp32"
+
+# Flash / partitions
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# custom table: 3.9 MB app partition (factory kits)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Performance
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_FREERTOS_HZ=1000
+
+# Run app_main() on CPU1 with a larger stack (FabGL video tasks are pinned to the core not used by WiFi)
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+
+# PS/2 controller runs on ULP FSM coprocessor
+CONFIG_ULP_COPROC_ENABLED=y
+CONFIG_ULP_COPROC_TYPE_FSM=y
+CONFIG_ULP_COPROC_RESERVE_MEM=4096
+
+# PSRAM (optional) holds the user sounds loaded from the SD card: only explicit allocations
+# (heap_caps_malloc), DrumSample writes it with MEMW, so the cache workaround is not needed
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+CONFIG_SPIRAM_CACHE_WORKAROUND=n
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# SD card: long file names (kit folders: closedhat.wav, tambourine.wav...)
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255

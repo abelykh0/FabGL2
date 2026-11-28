@@ -283,12 +283,16 @@ struct uiObjectType {
   uint64_t uiTileSelector      : 1;
   uint64_t uiGraph             : 1;
   uint64_t uiPianoKeyboard     : 1;
+  uint64_t uiFader             : 1;
+  uint64_t uiPad               : 1;
+  uint64_t uiSegmentDisplay    : 1;
+  uint64_t uiStepGrid          : 1;
 
   uiObjectType() : uiApp(0), uiEvtHandler(0), uiWindow(0), uiFrame(0), uiControl(0), uiScrollableControl(0), uiButton(0), uiTextEdit(0),
                    uiLabel(0), uiStaticLabel(0), uiImage(0), uiPanel(0), uiPaintBox(0), uiCustomListBox(0), uiListBox(0), uiFileBrowser(0), uiComboBox(0),
                    uiCheckBox(0), uiSlider(0), uiColorListBox(0), uiCustomComboBox(0), uiColorBox(0), uiColorComboBox(0), uiProgressBar(0),
                    uiSplitButton(0), uiSimpleMenu(0), uiKnob(0), uiToggleSwitch(0), uiLevelBar(0), uiLedBar(0), uiStepper(0),
-                   uiTileSelector(0), uiGraph(0), uiPianoKeyboard(0)
+                   uiTileSelector(0), uiGraph(0), uiPianoKeyboard(0), uiFader(0), uiPad(0), uiSegmentDisplay(0), uiStepGrid(0)
     { }
 };
 
@@ -4169,6 +4173,739 @@ private:
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// uiFader
+
+
+/** @brief Contains the fader style */
+struct uiFaderStyle {
+  RGB888 backgroundColor    = RGB888(128, 128, 128);  /**< Background color */
+  RGB888 slotColor          = RGB888(0, 0, 0);        /**< Color of the slot where the cap slides */
+  RGB888 levelColor         = RGB888(0, 0, 255);      /**< Color of the slot below the cap (see uiFaderProps.showLevel) */
+  RGB888 tickColor          = RGB888(64, 64, 64);     /**< Color of the scale ticks */
+  RGB888 capColor           = RGB888(32, 32, 32);     /**< Cap color */
+  RGB888 capEdgeColor       = RGB888(96, 96, 96);     /**< Color of the cap bevel (top and left side) */
+  RGB888 capLineColor       = RGB888(255, 255, 255);  /**< Color of the line across the cap */
+  RGB888 activeCapLineColor = RGB888(255, 128, 0);    /**< Color of the line across the cap while dragging or when focused */
+
+  void adaptToDisplayColors(int displayColors) {
+    if (displayColors < 4) {
+      backgroundColor    = RGB888(255, 255, 255);
+      slotColor          = RGB888(0, 0, 0);
+      levelColor         = RGB888(0, 0, 0);
+      tickColor          = RGB888(0, 0, 0);
+      capColor           = RGB888(0, 0, 0);
+      capEdgeColor       = RGB888(0, 0, 0);
+      capLineColor       = RGB888(255, 255, 255);
+      activeCapLineColor = RGB888(255, 255, 255);
+    }
+  }
+};
+
+
+/** @brief Properties of the fader */
+struct uiFaderProps {
+  uiOrientation orientation = uiOrientation::Vertical;  /**< Vertical (maximum at the top) or horizontal (maximum at the right) */
+  uint8_t       capLength   = 14;      /**< Cap size along the travel, in pixels */
+  uint8_t       capWidth    = 0;       /**< Cap size across the travel, in pixels (0 = the whole control) */
+  uint8_t       slotWidth   = 4;       /**< Width of the slot */
+  uint8_t       ticks       = 11;      /**< Number of scale ticks, at both sides of the slot (0 = none) */
+  bool          showLevel   = false;   /**< If true the slot below the cap is painted with uiFaderStyle.levelColor */
+};
+
+
+/**
+ * @brief A linear fader, like the level controls of a mixing console
+ *
+ * The cap is moved dragging it with the mouse (clicking the slot moves the cap there), with the mouse wheel or with the
+ * keyboard (arrows, PAGEUP, PAGEDOWN, HOME, END). Double clicking restores the default position (see setup()).
+ *
+ * Example:
+ *
+ *     auto fader = new uiFader(frame, Point(10, 30), Size(24, 100));
+ *     fader->setup(0, 100, 80);
+ *     fader->onChange = [=]() { setLevel(fader->position()); };
+ *
+ * @ingroup gui
+ */
+class uiFader : public uiControl {
+
+public:
+
+  /**
+   * @brief Creates an instance of the object
+   *
+   * @param parent The parent window. A fader must always have a parent window
+   * @param pos Top-left coordinates of the fader relative to the parent
+   * @param size The fader size
+   * @param visible If true, the fader is immediately visible
+   * @param styleClassID Optional style class identifier
+   */
+  uiFader(uiWindow * parent, const Point & pos, const Size & size, bool visible = true, uint32_t styleClassID = 0);
+
+  virtual ~uiFader();
+
+  virtual void processEvent(uiEvent * event);
+
+  /**
+   * @brief Sets or gets fader style
+   *
+   * @return L-value representing fader style
+   */
+  uiFaderStyle & faderStyle() { return m_faderStyle; }
+
+  /**
+   * @brief Sets or gets fader properties
+   *
+   * @return L-value representing fader properties
+   */
+  uiFaderProps & faderProps() { return m_faderProps; }
+
+  /**
+   * @brief Sets the range and the default position, moves the fader to the default position and calls onChange
+   *
+   * @param min Minimum position
+   * @param max Maximum position
+   * @param defaultPosition Default position (restored by a double click)
+   */
+  void setup(int min, int max, int defaultPosition);
+
+  /**
+   * @brief Determines the fader position
+   *
+   * @return Fader position
+   */
+  int position() { return m_position; }
+
+  /**
+   * @brief Sets the fader position. onChange is called when the position changes
+   *
+   * @param value New position (clipped to the range)
+   */
+  void setPosition(int value);
+
+  /** @brief Gets the minimum position */
+  int min() { return m_min; }
+
+  /** @brief Gets the maximum position */
+  int max() { return m_max; }
+
+  /**
+   * @brief Fader changed event delegate
+   *
+   * This delegate is called whenever the fader position changes
+   */
+  Delegate<> onChange;
+
+
+private:
+
+  void paintFader();
+  void handleKeyDown(uiKeyEventInfo const & key);
+  int  travel();
+  int  capOffset();
+  int  positionAt(int offset);
+  int  mouseOffset(int x, int y);
+  Rect capRect();
+
+
+  uiFaderStyle m_faderStyle;
+  uiFaderProps m_faderProps;
+  int          m_position;
+  int          m_min;
+  int          m_max;
+  int          m_default;
+  int          m_dragDelta;    // distance between the mouse and the cap start while dragging
+};
+
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// uiPad
+
+
+/** @brief Contains the pad style */
+struct uiPadStyle {
+  RGB888           backgroundColor        = RGB888(128, 128, 128);  /**< Background color (around the pad) */
+  RGB888           padColor               = RGB888(200, 200, 200);  /**< Pad color */
+  RGB888           padBevelColor          = RGB888(240, 240, 240);  /**< Color of the pad bevel (top and left side) */
+  RGB888           padShadowColor         = RGB888(96, 96, 96);     /**< Color of the pad shadow (bottom and right side) */
+  RGB888           mouseOverPadColor      = RGB888(220, 220, 220);  /**< Pad color when the mouse is over */
+  RGB888           pressedPadColor        = RGB888(255, 128, 0);    /**< Pad color while pressed */
+  RGB888           litPadColor            = RGB888(255, 200, 128);  /**< Pad color when lit (see uiPad::setLit()) */
+  FontInfo const * textFont               = &FONT_std_12;           /**< Font of the text */
+  RGB888           textColor              = RGB888(0, 0, 0);        /**< Text color */
+  RGB888           pressedTextColor       = RGB888(0, 0, 0);        /**< Text color while pressed or lit */
+  RGB888           ledOnColor             = RGB888(255, 0, 0);      /**< Color of the led when on */
+  RGB888           ledOffColor            = RGB888(64, 0, 0);       /**< Color of the led when off */
+  FontInfo const * keyLabelFont           = &FONT_4x6;              /**< Font of the key label (see uiPad::setKeyLabel()) */
+  RGB888           keyLabelColor          = RGB888(64, 64, 64);     /**< Color of the key label */
+
+  void adaptToDisplayColors(int displayColors) {
+    if (displayColors < 4) {
+      keyLabelColor     = RGB888(0, 0, 0);
+      backgroundColor   = RGB888(255, 255, 255);
+      padColor          = RGB888(255, 255, 255);
+      padBevelColor     = RGB888(0, 0, 0);
+      padShadowColor    = RGB888(0, 0, 0);
+      mouseOverPadColor = RGB888(255, 255, 255);
+      pressedPadColor   = RGB888(0, 0, 0);
+      litPadColor       = RGB888(0, 0, 0);
+      textColor         = RGB888(0, 0, 0);
+      pressedTextColor  = RGB888(255, 255, 255);
+      ledOnColor        = RGB888(0, 0, 0);
+      ledOffColor       = RGB888(255, 255, 255);
+    }
+  }
+};
+
+
+/** \ingroup Enumerations
+ * @brief Position of the led of a uiPad
+ */
+enum class uiPadLed {
+  None,     /**< No led */
+  Top,      /**< Led above the text */
+  Left,     /**< Led at the left of the text */
+};
+
+
+/** \ingroup Enumerations
+ * @brief Position of the key label of a uiPad
+ */
+enum class uiPadKeyLabel {
+  TopLeft,      /**< Top-left corner: the text moves down */
+  TopRight,     /**< Top-right corner: the text moves down */
+  BottomLeft,   /**< Bottom-left corner: the text moves up */
+  BottomRight,  /**< Bottom-right corner: the text moves up */
+  Right,        /**< Right side, vertically centered: the text moves left */
+};
+
+
+/** @brief Properties of the pad */
+struct uiPadProps {
+  uiPadLed      led           = uiPadLed::None;              /**< Led position */
+  uint8_t       ledSize       = 6;                           /**< Led size in pixels (height of a top led, width and height of a left led) */
+  uiPadKeyLabel keyLabelPos   = uiPadKeyLabel::TopRight;     /**< Position of the key label (see uiPad::setKeyLabel()) */
+};
+
+
+/**
+ * @brief A momentary button that reacts when pressed, like the pads and the buttons of the drum machines
+ *
+ * Unlike uiButton (that fires onClick on release), onPress is called on the mouse button down (or SPACE/ENTER when
+ * focused), onRelease when released. The pad can be lit by the application (for example to show the activity of an
+ * instrument) and can have a led. The text can have more lines, separated by "\n". A small key label
+ * (setKeyLabel()) shows the keyboard shortcut of the pad.
+ *
+ * Example:
+ *
+ *     auto pad = new uiPad(frame, "SNARE", Point(10, 30), Size(48, 32));
+ *     pad->onPress = [&]() { drums.trigger(1); };
+ *
+ * @ingroup gui
+ */
+class uiPad : public uiControl {
+
+public:
+
+  /**
+   * @brief Creates an instance of the object
+   *
+   * @param parent The parent window. A pad must always have a parent window
+   * @param text Text of the pad (copied). Lines are separated by "\n"
+   * @param pos Top-left coordinates of the pad relative to the parent
+   * @param size The pad size
+   * @param visible If true, the pad is immediately visible
+   * @param styleClassID Optional style class identifier
+   */
+  uiPad(uiWindow * parent, char const * text, const Point & pos, const Size & size, bool visible = true, uint32_t styleClassID = 0);
+
+  virtual ~uiPad();
+
+  virtual void processEvent(uiEvent * event);
+
+  /**
+   * @brief Sets or gets pad style
+   *
+   * @return L-value representing pad style
+   */
+  uiPadStyle & padStyle() { return m_padStyle; }
+
+  /**
+   * @brief Sets or gets pad properties
+   *
+   * @return L-value representing pad properties
+   */
+  uiPadProps & padProps() { return m_padProps; }
+
+  /**
+   * @brief Sets the text
+   *
+   * @param value Text (copied). Lines are separated by "\n"
+   */
+  void setText(char const * value);
+
+  /** @brief Gets the text */
+  char const * text() { return m_text; }
+
+  /**
+   * @brief Sets the key label: a small text that shows the keyboard shortcut of the pad (for example "F1")
+   *
+   * The pad does not handle the key: the application does. The label is painted with uiPadStyle.keyLabelFont in
+   * the position uiPadProps.keyLabelPos; the text moves to leave room for it.
+   *
+   * @param value Key label (copied), nullptr or empty = no label
+   */
+  void setKeyLabel(char const * value);
+
+  /** @brief Gets the key label */
+  char const * keyLabel() { return m_keyLabel; }
+
+  /**
+   * @brief Switches the led on or off. The pad is repainted only when the state changes
+   *
+   * @param value True = on
+   */
+  void setLed(bool value);
+
+  /** @brief Gets the led state */
+  bool led() { return m_led; }
+
+  /**
+   * @brief Lights the pad (uiPadStyle.litPadColor). The pad is repainted only when the state changes
+   *
+   * @param value True = lit
+   */
+  void setLit(bool value);
+
+  /** @brief Determines whether the pad is lit */
+  bool lit() { return m_lit; }
+
+  /** @brief Determines whether the pad is pressed */
+  bool pressed() { return m_pressed; }
+
+  /**
+   * @brief Press event delegate
+   *
+   * Called when the pad is pressed (mouse button down, or SPACE/ENTER when focused)
+   */
+  Delegate<> onPress;
+
+  /**
+   * @brief Release event delegate
+   *
+   * Called when the pad is released
+   */
+  Delegate<> onRelease;
+
+
+private:
+
+  void paintPad();
+  void press(bool value);
+
+
+  uiPadStyle m_padStyle;
+  uiPadProps m_padProps;
+  char *     m_text;
+  char *     m_keyLabel;
+  bool       m_led;
+  bool       m_lit;
+  bool       m_pressed;
+};
+
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// uiSegmentDisplay
+
+
+/** @brief Contains the seven segment display style */
+struct uiSegmentDisplayStyle {
+  RGB888 backgroundColor = RGB888(0, 0, 0);      /**< Background color */
+  RGB888 segmentColor    = RGB888(255, 0, 0);    /**< Color of the lit segments */
+  RGB888 offSegmentColor = RGB888(48, 0, 0);     /**< Color of the unlit segments (see uiSegmentDisplayProps.showOffSegments) */
+
+  void adaptToDisplayColors(int displayColors) {
+    if (displayColors < 4) {
+      backgroundColor = RGB888(0, 0, 0);
+      segmentColor    = RGB888(255, 255, 255);
+      offSegmentColor = RGB888(0, 0, 0);
+    }
+  }
+};
+
+
+/** @brief Properties of the seven segment display */
+struct uiSegmentDisplayProps {
+  uint8_t thickness       = 0;      /**< Segment thickness in pixels (0 = automatic, from the height) */
+  uint8_t slant           = 0;      /**< Slant of the digits in pixels (top side shifted to the right) */
+  bool    showOffSegments = true;   /**< If true the unlit segments are painted with uiSegmentDisplayStyle.offSegmentColor */
+};
+
+
+/**
+ * @brief A seven segment led display, like the ones of the vintage instruments
+ *
+ * It shows digits, some letters (A b C c d E F G H h I J L n o P r S t U u y), minus, underscore, space and the decimal
+ * point (a "." lights the point of the previous digit). Texts are right aligned.
+ *
+ * Example:
+ *
+ *     auto display = new uiSegmentDisplay(frame, Point(10, 10), Size(60, 30), 3);
+ *     display->setNumber(120);
+ *
+ * @ingroup gui
+ */
+class uiSegmentDisplay : public uiControl {
+
+public:
+
+  /**
+   * @brief Creates an instance of the object
+   *
+   * @param parent The parent window. A display must always have a parent window
+   * @param pos Top-left coordinates of the display relative to the parent
+   * @param size The display size. The digits share the width
+   * @param digits Number of digits
+   * @param visible If true, the display is immediately visible
+   * @param styleClassID Optional style class identifier
+   */
+  uiSegmentDisplay(uiWindow * parent, const Point & pos, const Size & size, int digits, bool visible = true, uint32_t styleClassID = 0);
+
+  virtual ~uiSegmentDisplay();
+
+  virtual void processEvent(uiEvent * event);
+
+  /**
+   * @brief Sets or gets display style
+   *
+   * @return L-value representing display style
+   */
+  uiSegmentDisplayStyle & segmentDisplayStyle() { return m_segmentDisplayStyle; }
+
+  /**
+   * @brief Sets or gets display properties
+   *
+   * @return L-value representing display properties
+   */
+  uiSegmentDisplayProps & segmentDisplayProps() { return m_segmentDisplayProps; }
+
+  /** @brief Gets the number of digits */
+  int digits() { return m_digits; }
+
+  /**
+   * @brief Sets the text. The display is repainted only when the content changes
+   *
+   * @param value Text, right aligned. Characters that can't be shown are blank
+   */
+  void setText(char const * value);
+
+  /**
+   * @brief Sets the text, using printf like formatting
+   *
+   * @param format printf like format string
+   */
+  void setTextFmt(const char * format, ...);
+
+  /**
+   * @brief Shows a number
+   *
+   * @param value The number
+   * @param leadingZeros If true the number is padded with zeros to the number of digits
+   */
+  void setNumber(int value, bool leadingZeros = false);
+
+  /**
+   * @brief Gets the segments of a character
+   *
+   * @param c The character
+   *
+   * @return Segments bit mask: bit 0 = a (top), 1 = b (top right), 2 = c (bottom right), 3 = d (bottom), 4 = e (bottom left),
+   *         5 = f (top left), 6 = g (middle)
+   */
+  static uint8_t charSegments(char c);
+
+
+private:
+
+  void paintSegmentDisplay();
+  void paintDigit(int x, int y, int width, int height, uint8_t segments);
+
+
+  uiSegmentDisplayStyle m_segmentDisplayStyle;
+  uiSegmentDisplayProps m_segmentDisplayProps;
+  int                   m_digits;
+  uint8_t *             m_segments;    // bit 7 = decimal point
+};
+
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// uiStepGrid
+
+
+/** @brief Contains the step grid style */
+struct uiStepGridStyle {
+  RGB888           backgroundColor              = RGB888(128, 128, 128);  /**< Background color */
+  /** Cell colors for each value: index 0 is an empty cell */
+  RGB888           cellColors[4]                = { RGB888(64, 64, 64),
+                                                    RGB888(128, 0, 0),
+                                                    RGB888(255, 0, 0),
+                                                    RGB888(255, 160, 0) };
+  RGB888           groupCellColor               = RGB888(80, 80, 80);     /**< Color of the empty cells of the odd groups (see uiStepGridProps.groupSize) */
+  RGB888           disabledCellColor            = RGB888(48, 48, 48);     /**< Color of the cells after the active columns */
+  RGB888           playheadColor                = RGB888(255, 255, 255);  /**< Frame of the cells of the playing column, and its header */
+  RGB888           playheadCellColor            = RGB888(96, 96, 96);     /**< Color of the empty cells of the playing column */
+  FontInfo const * labelFont                    = &FONT_std_12;           /**< Font of the row labels and of the header */
+  RGB888           labelBackgroundColor         = RGB888(96, 96, 96);     /**< Background of the row labels */
+  RGB888           labelColor                   = RGB888(255, 255, 255);  /**< Row label color */
+  RGB888           mutedLabelColor              = RGB888(160, 160, 160);  /**< Color of the labels of the muted rows */
+  RGB888           mutedMarkColor               = RGB888(255, 0, 0);      /**< Color of the mute mark (at the right side of the label) */
+  RGB888           selectedLabelBackgroundColor = RGB888(0, 0, 255);      /**< Background of the label of the selected row */
+  RGB888           selectedLabelColor           = RGB888(255, 255, 255);  /**< Color of the label of the selected row */
+  RGB888           activeLabelColor             = RGB888(255, 160, 0);    /**< Color of the activity mark of the label (see uiStepGrid::setRowActive()) */
+  RGB888           headerColor                  = RGB888(64, 64, 64);     /**< Color of the step numbers (header) */
+  RGB888           beatHeaderColor              = RGB888(255, 255, 255);  /**< Color of the step numbers at the start of a group */
+  RGB888           cursorColor                  = RGB888(0, 255, 255);    /**< Frame of the keyboard cursor (when focused) */
+
+  void adaptToDisplayColors(int displayColors) {
+    if (displayColors < 4) {
+      backgroundColor              = RGB888(255, 255, 255);
+      cellColors[0]                = RGB888(255, 255, 255);
+      cellColors[1] = cellColors[2] = cellColors[3] = RGB888(0, 0, 0);
+      groupCellColor               = RGB888(255, 255, 255);
+      disabledCellColor            = RGB888(255, 255, 255);
+      playheadColor                = RGB888(0, 0, 0);
+      playheadCellColor            = RGB888(255, 255, 255);
+      labelBackgroundColor         = RGB888(255, 255, 255);
+      labelColor                   = RGB888(0, 0, 0);
+      mutedLabelColor              = RGB888(0, 0, 0);
+      mutedMarkColor               = RGB888(0, 0, 0);
+      selectedLabelBackgroundColor = RGB888(0, 0, 0);
+      selectedLabelColor           = RGB888(255, 255, 255);
+      activeLabelColor             = RGB888(0, 0, 0);
+      headerColor                  = RGB888(0, 0, 0);
+      beatHeaderColor              = RGB888(0, 0, 0);
+      cursorColor                  = RGB888(0, 0, 0);
+    }
+  }
+};
+
+
+/** @brief Properties of the step grid */
+struct uiStepGridProps {
+  uint8_t  labelWidth   = 64;    /**< Width of the row labels (0 = no labels) */
+  uint8_t  cellGap      = 2;     /**< Space between cells */
+  uint8_t  groupSize    = 4;     /**< Columns of a group (a beat): groups are separated by groupGap and alternate the empty cell color */
+  uint8_t  groupGap     = 3;     /**< Additional space between groups */
+  uint8_t  levels       = 4;     /**< Number of cell values (2..4): 0 = empty, 1..levels-1 */
+  uint8_t  clickValue   = 2;     /**< Value set by a click on an empty cell */
+  uint8_t  headerHeight = 12;    /**< Height of the header with the step numbers (0 = no header) */
+  uint8_t  firstNumber  = 1;     /**< Number of the first column in the header */
+};
+
+
+/**
+ * @brief A grid of cells for step sequencers: one row for each instrument (or note), one column for each step
+ *
+ * Every cell has a value from 0 (empty) to uiStepGridProps.levels - 1 (for example the velocity), shown with
+ * uiStepGridStyle.cellColors. The grid can show the playing column (setPlayhead()), the selected row, the muted rows,
+ * the row activity (setRowActive()) and the active columns (setActiveColumns(): for example the pattern length).
+ *
+ * Mouse: a click on an empty cell sets uiStepGridProps.clickValue, a click on a full cell empties it, and dragging
+ * applies the same change to the other cells. The right button and the wheel change the value of a full cell
+ * (1..levels-1). Clicking a row label calls onLabelClick (left button = select, right button = mute, for example).
+ * Keyboard (when focused): arrows move the cursor, SPACE toggles the cell, +/- change the value.
+ *
+ * Example:
+ *
+ *     auto grid = new uiStepGrid(frame, Point(10, 10), Size(600, 200), 8, 16);
+ *     grid->setRowLabel(0, "KICK");
+ *     grid->onCellChange = [&](int row, int column) { pattern.set(column, row, grid->cell(row, column)); };
+ *
+ * @ingroup gui
+ */
+class uiStepGrid : public uiControl {
+
+public:
+
+  /**
+   * @brief Creates an instance of the object
+   *
+   * @param parent The parent window. A step grid must always have a parent window
+   * @param pos Top-left coordinates of the grid relative to the parent
+   * @param size The grid size. Rows and columns share the space
+   * @param rows Number of rows
+   * @param columns Number of columns
+   * @param visible If true, the grid is immediately visible
+   * @param styleClassID Optional style class identifier
+   */
+  uiStepGrid(uiWindow * parent, const Point & pos, const Size & size, int rows, int columns, bool visible = true, uint32_t styleClassID = 0);
+
+  virtual ~uiStepGrid();
+
+  virtual void processEvent(uiEvent * event);
+
+  /**
+   * @brief Sets or gets step grid style
+   *
+   * @return L-value representing step grid style
+   */
+  uiStepGridStyle & stepGridStyle() { return m_stepGridStyle; }
+
+  /**
+   * @brief Sets or gets step grid properties
+   *
+   * @return L-value representing step grid properties
+   */
+  uiStepGridProps & stepGridProps() { return m_stepGridProps; }
+
+  /** @brief Gets the number of rows */
+  int rows() { return m_rows; }
+
+  /** @brief Gets the number of columns */
+  int columns() { return m_columns; }
+
+  /**
+   * @brief Sets the value of a cell. This method does not call onCellChange
+   *
+   * @param row Row index
+   * @param column Column index
+   * @param value Cell value (0..levels-1)
+   * @param repaint If true the cell is repainted when the value changes. Use false to change many cells, then call repaint()
+   */
+  void setCell(int row, int column, int value, bool repaint = true);
+
+  /**
+   * @brief Gets the value of a cell
+   *
+   * @param row Row index
+   * @param column Column index
+   *
+   * @return Cell value
+   */
+  int cell(int row, int column) { return m_cells[row * m_columns + column]; }
+
+  /**
+   * @brief Sets the label of a row
+   *
+   * @param row Row index
+   * @param text Label (copied)
+   */
+  void setRowLabel(int row, char const * text);
+
+  /**
+   * @brief Mutes a row (its label is painted with uiStepGridStyle.mutedLabelColor and a mark)
+   *
+   * @param row Row index
+   * @param value True = muted
+   */
+  void setRowMuted(int row, bool value);
+
+  /** @brief Determines whether a row is muted */
+  bool rowMuted(int row) { return m_rowFlags[row] & FLAG_MUTED; }
+
+  /**
+   * @brief Shows the activity of a row (a mark in its label)
+   *
+   * @param row Row index
+   * @param value True = active
+   */
+  void setRowActive(int row, bool value);
+
+  /**
+   * @brief Selects a row (its label is highlighted)
+   *
+   * @param row Row index, -1 = none
+   */
+  void selectRow(int row);
+
+  /** @brief Gets the selected row, -1 = none */
+  int selectedRow() { return m_selectedRow; }
+
+  /**
+   * @brief Sets the playing column (highlighted). Only the old and the new columns are repainted
+   *
+   * @param column Column index, -1 = none
+   */
+  void setPlayhead(int column);
+
+  /** @brief Gets the playing column, -1 = none */
+  int playhead() { return m_playhead; }
+
+  /**
+   * @brief Sets the number of active columns: the following cells are painted as disabled and can't be changed
+   *
+   * @param value Number of active columns (0..columns())
+   */
+  void setActiveColumns(int value);
+
+  /** @brief Gets the number of active columns */
+  int activeColumns() { return m_activeColumns; }
+
+  /**
+   * @brief Gets the area of a cell, in client coordinates
+   *
+   * @param row Row index
+   * @param column Column index
+   *
+   * @return Cell area
+   */
+  Rect cellRect(int row, int column);
+
+  /**
+   * @brief Cell changed event delegate
+   *
+   * Called when the user changes a cell. Parameters: row and column
+   */
+  Delegate<int, int> onCellChange;
+
+  /**
+   * @brief Label click event delegate
+   *
+   * Called when the user clicks a row label. Parameters: row and mouse button (1 = left, 2 = middle, 3 = right)
+   */
+  Delegate<int, int> onLabelClick;
+
+
+private:
+
+  static constexpr uint8_t FLAG_MUTED  = 1;
+  static constexpr uint8_t FLAG_ACTIVE = 2;
+
+  void paintStepGrid(Rect const & updateRect);
+  void paintCell(int row, int column);
+  void paintLabel(int row);
+  void paintHeader(int column);
+  int  columnX(int column);
+  int  columnWidth();
+  int  rowY(int row);
+  int  rowHeight();
+  bool cellAt(int x, int y, int * row, int * column);
+  void repaintColumn(int column);
+  void changeCell(int row, int column, int value);
+  void handleKeyDown(uiKeyEventInfo const & key);
+
+
+  uiStepGridStyle m_stepGridStyle;
+  uiStepGridProps m_stepGridProps;
+  int             m_rows;
+  int             m_columns;
+  uint8_t *       m_cells;
+  uint8_t *       m_rowFlags;
+  char * *        m_labels;
+  int             m_selectedRow;
+  int             m_playhead;
+  int             m_activeColumns;
+  int             m_dragValue;     // value applied while dragging, -1 = not dragging
+  int             m_cursorRow;
+  int             m_cursorColumn;
+};
+
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 // uiSimpleMenu
 
 
@@ -4999,6 +5736,20 @@ using fabgl::uiGraphProps;
 using fabgl::uiPianoKeyboard;
 using fabgl::uiPianoKeyboardStyle;
 using fabgl::uiPianoKeyboardProps;
+using fabgl::uiFader;
+using fabgl::uiFaderStyle;
+using fabgl::uiFaderProps;
+using fabgl::uiPad;
+using fabgl::uiPadStyle;
+using fabgl::uiPadProps;
+using fabgl::uiPadLed;
+using fabgl::uiPadKeyLabel;
+using fabgl::uiSegmentDisplay;
+using fabgl::uiSegmentDisplayStyle;
+using fabgl::uiSegmentDisplayProps;
+using fabgl::uiStepGrid;
+using fabgl::uiStepGridStyle;
+using fabgl::uiStepGridProps;
 
 
 

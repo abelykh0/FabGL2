@@ -9,3 +9,4 @@ build_examples/all_build.txt
 /examples/VGA/PCEmulator/build
 *.lock
 examples/VGA/PCEmulator/sdkconfig
+/examples/VGA/DrumMachine/tools

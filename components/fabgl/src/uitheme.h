@@ -115,6 +115,10 @@ struct uiThemeStyle {
     TileSelector,     /**< uiTileSelector */
     Graph,            /**< uiGraph, black surface */
     PianoKeyboard,    /**< uiPianoKeyboard */
+    Fader,            /**< uiFader */
+    Pad,              /**< uiPad */
+    SegmentDisplay,   /**< uiSegmentDisplay, red leds */
+    StepGrid,         /**< uiStepGrid */
     Last,
   };
 };
