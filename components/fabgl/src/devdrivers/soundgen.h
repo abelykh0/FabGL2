@@ -124,6 +124,17 @@ public:
   virtual int getSample() = 0;
 
   /**
+   * @brief Gets the next sample with 16 bit resolution
+   *
+   * Called instead of getSample() by SoundGenerator when the oversampled output is enabled
+   * (SoundGenerator::setOversampling()). The default implementation returns getSample() * 256: generators with more
+   * resolution (for example DrumMachine) override it, so their quiet sounds keep their resolution on the 8 bit DAC.
+   *
+   * @return Sample value as a signed 16-bit integer (-32767..32767)
+   */
+  virtual int getSample16() { return getSample() << 8; }
+
+  /**
    * @brief Sets the volume of this generator
    *
    * @param value Volume value. Minimum is 0, maximum is 127.
@@ -522,10 +533,32 @@ public:
    */
   int sampleRate() { return m_sampleRate; }
 
+  /**
+   * @brief Enables the oversampled output of the DAC (DAC mode only)
+   *
+   * The DAC has only 8 bits: the tail of a quiet sound uses a few levels, and the rounding error follows the
+   * waveform (a buzzing distortion at the same pitch). With oversampling the DAC runs at sampleRate * factor:
+   * the samples are mixed with 16 bit resolution (WaveformGenerator::getSample16()), interpolated and converted to
+   * 8 bit by a second order noise shaper, that moves the rounding error above the audio band. At 22050 Hz with
+   * factor 16 (352.8 kHz) the audible error drops by about 50 dB.
+   *
+   * Costs: CPU time in the sound interrupt (about 20 cycles per output sample: 7 M cycles per second at 352.8 kHz),
+   * DMA buffers of 2 * 128 * factor bytes. The ultrasonic noise goes to the audio output: an amplifier filters it.
+   * Must be called before the first play() (also before attaching generators that start playing). Default 1
+   * (disabled: the output is the same as before). Ignored in sigma-delta mode.
+   *
+   * @param factor Oversampling factor: 1 (disabled), 2, 4, 8 or 16
+   */
+  void setOversampling(int factor);
+
+  /** @brief Gets the oversampling factor (see setOversampling()) */
+  int oversampling() { return 1 << m_oversamplingShift; }
+
 
 private:
 
   static void ISRHandler(void * arg);     // used in DAC mode
+  static void ISRHandlerOversampled(void * arg);  // used in DAC mode with oversampling
   static void timerHandler(void * args);  // used in sigma-delta mode
 
   void dac_init();
@@ -535,6 +568,7 @@ private:
   void init();
   
   int getSample();
+  int getSample16();
   
   #ifdef FABGL_EMULATED
   void sdl_init();
@@ -571,6 +605,12 @@ private:
   #ifdef FABGL_EMULATED
   SDL_AudioDeviceID   m_device;
   #endif
+
+  // oversampled output (DAC mode)
+  uint8_t             m_oversamplingShift = 0;  // log2 of the factor
+  int32_t             m_nsPrev = 0;             // previous 16 bit sample (interpolation)
+  int32_t             m_nsE1   = 0;             // noise shaper errors
+  int32_t             m_nsE2   = 0;
 
 };
 

@@ -530,11 +530,12 @@ void SoundGenerator::dac_init()
   #ifndef FABGL_EMULATED
   m_DMAChain = (volatile lldesc_t *) heap_caps_malloc(2 * sizeof(lldesc_t), MALLOC_CAP_DMA);
   
+  int const bufferSize = FABGL_SOUNDGEN_SAMPLE_BUFFER_SIZE << m_oversamplingShift;   // output samples
   for (int i = 0; i < 2; ++i) {
-    m_sampleBuffer[i] = (uint16_t *) heap_caps_malloc(FABGL_SOUNDGEN_SAMPLE_BUFFER_SIZE * sizeof(uint16_t), MALLOC_CAP_DMA);
-    for (int j = 0; j < FABGL_SOUNDGEN_SAMPLE_BUFFER_SIZE; ++j)
+    m_sampleBuffer[i] = (uint16_t *) heap_caps_malloc(bufferSize * sizeof(uint16_t), MALLOC_CAP_DMA);
+    for (int j = 0; j < bufferSize; ++j)
       m_sampleBuffer[i][j] = 0x7f00;
-    setDMANode(i, m_sampleBuffer[i], FABGL_SOUNDGEN_SAMPLE_BUFFER_SIZE);
+    setDMANode(i, m_sampleBuffer[i], bufferSize);
   }
   m_DMAChain[1].sosf = 1;
   m_DMAChain[1].qe.stqe_next = (lldesc_t *) m_DMAChain; // closes DMA chain
@@ -571,7 +572,8 @@ void SoundGenerator::dac_init()
   I2S0.conf2.camera_en                   = 0;
 
   int a, b, num, m;
-  m_sampleRate = calcI2STimingParams(m_sampleRate, &a, &b, &num, &m);
+  // with oversampling the DAC runs at sampleRate * factor
+  m_sampleRate = calcI2STimingParams(m_sampleRate << m_oversamplingShift, &a, &b, &num, &m) >> m_oversamplingShift;
   I2S0.clkm_conf.clka_en                 = 0;
   I2S0.clkm_conf.clkm_div_a              = a;
   I2S0.clkm_conf.clkm_div_b              = b;
@@ -581,7 +583,7 @@ void SoundGenerator::dac_init()
   I2S0.sample_rate_conf.tx_bits_mod      = 16;
 
   if (m_isr_handle == nullptr) {
-    esp_intr_alloc_pinnedToCore(ETS_I2S0_INTR_SOURCE, ESP_INTR_FLAG_LEVEL1, ISRHandler, this, &m_isr_handle, CoreUsage::quietCore());
+    esp_intr_alloc_pinnedToCore(ETS_I2S0_INTR_SOURCE, ESP_INTR_FLAG_LEVEL1, m_oversamplingShift ? ISRHandlerOversampled : ISRHandler, this, &m_isr_handle, CoreUsage::quietCore());
     I2S0.int_clr.val     = 0xFFFFFFFF;
     I2S0.int_ena.out_eof = 1;
   }
@@ -765,6 +767,42 @@ int IRAM_ATTR SoundGenerator::getSample()
 }
 
 
+// mix with 16 bit resolution (oversampled DAC output): like getSample()
+int IRAM_ATTR SoundGenerator::getSample16()
+{
+  int sample = 0, tvol = 0;
+  for (auto g = m_channels; g; ) {
+    if (g->enabled()) {
+      sample += g->getSample16();
+      tvol += g->volume();
+    } else if (g->duration() == 0 && g->autoDetach()) {
+      auto curr = g;
+      g = g->next;  // setup next item before detaching this one
+      detachNoSuspend(curr);
+      continue; // bypass "g = g->next;"
+    }
+    g = g->next;
+  }
+
+  int avol = tvol ? imin(127, 127 * 127 / tvol) : 127;
+  sample = sample * avol / 127;
+  sample = sample * volume() / 127;
+
+  return iclamp(sample, -32767, 32767);
+}
+
+
+void SoundGenerator::setOversampling(int factor)
+{
+  if (m_initDone)
+    return;   // the DAC is already running
+  int shift = 0;
+  while (shift < 4 && (2 << shift) <= factor)
+    ++shift;
+  m_oversamplingShift = shift;
+}
+
+
 // used by DAC generator
 void IRAM_ATTR SoundGenerator::ISRHandler(void * arg)
 {
@@ -778,6 +816,58 @@ void IRAM_ATTR SoundGenerator::ISRHandler(void * arg)
     for (int i = 0; i < FABGL_SOUNDGEN_SAMPLE_BUFFER_SIZE; ++i)
       buf[i ^ 1] = (soundGenerator->getSample() + 127) << 8;
     
+  }
+  I2S0.int_clr.val = I2S0.int_st.val;
+}
+
+
+// used by DAC generator with oversampling: every sample (16 bit) becomes "factor" output samples, linearly
+// interpolated and converted to 8 bit by a second order noise shaper (error transfer (1 - z^-1)^2: the rounding
+// error moves above the audio band)
+void IRAM_ATTR SoundGenerator::ISRHandlerOversampled(void * arg)
+{
+  if (I2S0.int_st.out_eof) {
+
+    auto soundGenerator = (SoundGenerator *) arg;
+    auto desc = (volatile lldesc_t*) I2S0.out_eof_des_addr;
+
+    auto buf = (uint16_t *) soundGenerator->m_sampleBuffer[desc->sosf];
+
+    int const shift  = soundGenerator->m_oversamplingShift;
+    int const factor = 1 << shift;
+    int32_t   prev   = soundGenerator->m_nsPrev;
+    int32_t   e1     = soundGenerator->m_nsE1;
+    int32_t   e2     = soundGenerator->m_nsE2;
+    int       i      = 0;
+
+    for (int n = 0; n < FABGL_SOUNDGEN_SAMPLE_BUFFER_SIZE; ++n) {
+      int32_t x   = soundGenerator->getSample16();
+      int32_t acc = prev << shift;
+      int32_t inc = x - prev;
+      prev = x;
+      for (int k = 0; k < factor; ++k, ++i) {
+        acc += inc;
+        int32_t v = (acc >> shift) - 2 * e1 + e2;
+        int32_t q = (v + 128) >> 8;
+        if (q > 127)
+          q = 127;
+        else if (q < -127)
+          q = -127;
+        e2 = e1;
+        e1 = (q << 8) - v;
+        // keeps the shaper stable when the output clips
+        if (e1 > 1024)
+          e1 = 1024;
+        else if (e1 < -1024)
+          e1 = -1024;
+        buf[i ^ 1] = (q + 127) << 8;
+      }
+    }
+
+    soundGenerator->m_nsPrev = prev;
+    soundGenerator->m_nsE1   = e1;
+    soundGenerator->m_nsE2   = e2;
+
   }
   I2S0.int_clr.val = I2S0.int_st.val;
 }
