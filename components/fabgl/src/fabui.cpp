@@ -311,6 +311,8 @@ int uiApp::run(BitmappedDisplayController * displayController, Keyboard * keyboa
       if (event.dest)
         event.dest->processEvent(&event);
 
+      postprocessEvent(&event);
+
       if (event.id == UIEVT_QUIT) {
         exitCode = event.params.exitCode;
         break;
@@ -322,6 +324,7 @@ int uiApp::run(BitmappedDisplayController * displayController, Keyboard * keyboa
 
   showCaret(nullptr);
 
+  m_displayController->holdPrimitives(false);
   m_displayController->setMouseCursor(nullptr);
 
   if (m_rootWindow->frameProps().fillBackground) {
@@ -401,6 +404,8 @@ void uiApp::processEvents()
 
     if (event.dest)
       event.dest->processEvent(&event);
+
+    postprocessEvent(&event);
   }
 }
 
@@ -415,8 +420,28 @@ void uiApp::quit(int exitCode)
 }
 
 
+// repaints (UIEVT_GENPAINTEVENTS, that paints the windows, and UIEVT_PAINT)
+static bool isPaintEvent(uiEvent const & event)
+{
+  return event.id == UIEVT_GENPAINTEVENTS || event.id == UIEVT_PAINT;
+}
+
+
+// paint events: the background drawing is held while a paint event is processed (see preprocessEvent()).
+// Released after each event: between two repaints the screen shows complete windows, and a continuous sequence of
+// repaints (dragging a control) doesn't stop the drawing
+void uiApp::postprocessEvent(uiEvent * event)
+{
+  if (m_appProps.holdDrawingWhilePainting && m_displayController && isPaintEvent(*event))
+    m_displayController->holdPrimitives(false);
+}
+
+
 void uiApp::preprocessEvent(uiEvent * event)
 {
+  if (m_appProps.holdDrawingWhilePainting && m_displayController && isPaintEvent(*event))
+    m_displayController->holdPrimitives(true);
+
   if (event->dest == nullptr) {
     // events with no destination
     switch (event->id) {
@@ -891,6 +916,8 @@ bool uiApp::processModalWindowEvents(ModalWindowState * state, int timeout)
 
     if (event.dest)
       event.dest->processEvent(&event);
+
+    postprocessEvent(&event);
 
   }
   return true;

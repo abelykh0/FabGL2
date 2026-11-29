@@ -158,6 +158,7 @@ private:
   void allocateViewPort();
   void freeViewPort();
   void checkViewPortSize();
+  void guardMousePointer(Rect & updateRect, uint32_t startCycle);
   void onSetupDMABuffer(lldesc_t volatile * buffer, bool isStartOfVertFrontPorch, int scan, bool isVisible, int visibleRow);
 
   // Maximum time (in CPU cycles) available for primitives drawing

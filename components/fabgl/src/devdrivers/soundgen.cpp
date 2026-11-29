@@ -1252,15 +1252,27 @@ void SynthVoice::setup(ADSREnvelope * envelope, ResonantLowPassFilter * filter, 
 }
 
 
-void SynthVoice::setFrequency(float value)
+uint32_t SynthVoice::phaseIncrement(float frequency, int sampleRate)
 {
   // limited to sample rate / 4: higher frequencies would alias anyway, and PolyBLEP needs it
-  float inc = value / m_sampleRate * 4294967296.0f;
-  m_phaseInc = (uint32_t) tclamp(inc, 0.0f, 1073741824.0f);
+  float inc = frequency / sampleRate * 4294967296.0f;
+  return (uint32_t) tclamp(inc, 0.0f, 1073741824.0f);
+}
+
+
+void SynthVoice::setFrequency(float value)
+{
+  m_phaseInc = phaseIncrement(value, m_sampleRate);
 }
 
 
 void SynthVoice::noteOn(int note)
+{
+  noteOn(note, phaseIncrement(440.0f * powf(2.0f, (note - 69) / 12.0f), m_sampleRate));
+}
+
+
+void SynthVoice::noteOn(int note, uint32_t phaseInc)
 {
   if (m_state == SynthVoiceState::Idle) {
     // safe: the interrupt doesn't touch idle voices
@@ -1268,8 +1280,8 @@ void SynthVoice::noteOn(int note)
     m_phase       = 0;
     m_filterLevel = 0;
   }
-  m_note = note;
-  setFrequency(440.0f * powf(2.0f, (note - 69) / 12.0f));
+  m_note     = note;
+  m_phaseInc = phaseInc;
   m_filterEnvState = SynthVoiceState::Attack;
   m_controlCounter = 0;               // filter coefficients recalculated at the next sample
   __sync_synchronize();               // the interrupt (maybe on the other core) must see the above before the new state
@@ -1594,6 +1606,280 @@ char const * SynthLFO::waveformName(LFOWaveform waveform)
 
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// SynthArpeggiator
+
+
+SynthArpeggiator::SynthArpeggiator(PolySynth * synth)
+  : m_synth(synth),
+    m_count(0),
+    m_enabled(false),
+    m_running(false),
+    m_restart(false),
+    m_mode(ArpMode::Up),
+    m_octaves(1),
+    m_tempo(120),
+    m_division(ArpDivision::Sixteenth),
+    m_gate(50),
+    m_latch(false),
+    m_sampleRate(16000),
+    m_phaseQ8(0),
+    m_step(0),
+    m_playing(-1),
+    m_randomSeed(12345)
+{
+  portMUX_INITIALIZE(&m_lock);
+  updateTiming();
+}
+
+
+void SynthArpeggiator::setSampleRate(int value)
+{
+  m_sampleRate = value;
+  updateTiming();
+}
+
+
+void SynthArpeggiator::setOctaves(int value)
+{
+  m_octaves = iclamp(value, 1, MAX_OCTAVES);
+}
+
+
+void SynthArpeggiator::setTempo(int bpm)
+{
+  m_tempo = iclamp(bpm, MIN_TEMPO, MAX_TEMPO);
+  updateTiming();
+}
+
+
+void SynthArpeggiator::setDivision(ArpDivision value)
+{
+  m_division = value;
+  updateTiming();
+}
+
+
+void SynthArpeggiator::setGate(int percent)
+{
+  m_gate = iclamp(percent, MIN_GATE, 100);
+  updateTiming();
+}
+
+
+void SynthArpeggiator::updateTiming()
+{
+  static const uint8_t stepsPerBeat[] = { 1, 2, 3, 4, 6, 8 };
+  int stepLen = (int) ((int64_t) m_sampleRate * 60 * 256 / (m_tempo * stepsPerBeat[(int) m_division]));
+  m_gateLenQ8 = (int) ((int64_t) stepLen * m_gate / 100);
+  m_stepLenQ8 = stepLen;
+}
+
+
+void SynthArpeggiator::setEnabled(bool value)
+{
+  if (value == m_enabled)
+    return;
+  if (value) {
+    // the held keys become the arpeggio: release the notes they play. The interrupt doesn't start notes yet
+    m_synth->stopVoices();
+    m_restart = true;
+    __sync_synchronize();
+    m_enabled = true;
+  } else {
+    // the interrupt releases the playing note (see advance())
+    m_enabled = false;
+    portENTER_CRITICAL(&m_lock);
+    removeReleased();
+    portEXIT_CRITICAL(&m_lock);
+  }
+}
+
+
+void SynthArpeggiator::setLatch(bool value)
+{
+  portENTER_CRITICAL(&m_lock);
+  m_latch = value;
+  if (!value)
+    removeReleased();
+  portEXIT_CRITICAL(&m_lock);
+}
+
+
+// removes the notes whose key is released (m_lock taken)
+void SynthArpeggiator::removeReleased()
+{
+  int count = 0;
+  for (int i = 0; i < m_count; ++i)
+    if (m_held[i]) {
+      m_notes[count] = m_notes[i];
+      m_held[count]  = true;
+      ++count;
+    }
+  m_count = count;
+}
+
+
+void SynthArpeggiator::keyDown(int note)
+{
+  portENTER_CRITICAL(&m_lock);
+  // only latched notes (no key held): the key starts a new arpeggio
+  bool anyHeld = false;
+  for (int i = 0; i < m_count; ++i)
+    anyHeld |= m_held[i];
+  if (!anyHeld)
+    m_count = 0;
+  int i = 0;
+  while (i < m_count && m_notes[i] != note)
+    ++i;
+  if (i < m_count)
+    m_held[i] = true;
+  else if (m_count < MAX_NOTES) {
+    m_notes[m_count] = note;
+    m_held[m_count]  = true;
+    if (m_count++ == 0)
+      m_restart = true;    // first note: the pattern starts now
+  }
+  portEXIT_CRITICAL(&m_lock);
+}
+
+
+void SynthArpeggiator::keyUp(int note)
+{
+  portENTER_CRITICAL(&m_lock);
+  for (int i = 0; i < m_count; ++i)
+    if (m_notes[i] == note) {
+      m_held[i] = false;
+      if (!m_latch || !m_enabled)   // latch only while the arpeggiator plays
+        removeReleased();
+      break;
+    }
+  portEXIT_CRITICAL(&m_lock);
+}
+
+
+void SynthArpeggiator::clear()
+{
+  portENTER_CRITICAL(&m_lock);
+  m_count = 0;
+  portEXIT_CRITICAL(&m_lock);
+}
+
+
+// runs inside the sound generator interrupt
+void SynthArpeggiator::advance(int samples)
+{
+  if (!m_enabled) {
+    if (m_running) {
+      m_running = false;
+      if (m_playing >= 0)
+        m_synth->stopVoice(m_playing);
+      m_playing = -1;
+    }
+    return;
+  }
+  m_running = true;
+
+  int stepLen = m_stepLenQ8;
+
+  if (m_restart) {
+    m_restart = false;
+    m_step    = 0;
+    m_phaseQ8 = stepLen;   // a step now
+  } else
+    m_phaseQ8 += samples << 8;
+
+  // end of the note: gate elapsed, or no notes left
+  if (m_playing >= 0 && ((m_gate < 100 && m_phaseQ8 >= m_gateLenQ8) || m_count == 0)) {
+    m_synth->stopVoice(m_playing);
+    m_playing = -1;
+  }
+
+  if (m_phaseQ8 >= stepLen) {
+    m_phaseQ8 -= stepLen;
+    if (m_phaseQ8 >= stepLen)   // the tempo has been increased
+      m_phaseQ8 = 0;
+    int note = nextNote();
+    if (m_playing >= 0)
+      m_synth->stopVoice(m_playing);   // legato (gate 100%)
+    if (note >= 0)
+      m_synth->startVoice(note);
+    m_playing = note;
+  }
+}
+
+
+// next note of the pattern, -1 = none (runs inside the interrupt)
+int SynthArpeggiator::nextNote()
+{
+  int8_t notes[MAX_NOTES];
+  portENTER_CRITICAL_ISR(&m_lock);
+  int count = m_count;
+  memcpy(notes, m_notes, count);
+  portEXIT_CRITICAL_ISR(&m_lock);
+  if (count == 0)
+    return -1;
+
+  auto mode = m_mode;
+  if (mode != ArpMode::AsPlayed) {
+    // sort by pitch (insertion sort: few notes)
+    for (int i = 1; i < count; ++i) {
+      int8_t v = notes[i];
+      int j = i;
+      for (; j > 0 && notes[j - 1] > v; --j)
+        notes[j] = notes[j - 1];
+      notes[j] = v;
+    }
+  }
+
+  // pattern: the notes repeated over the octaves
+  int len = count * m_octaves;
+  int index;
+  switch (mode) {
+    case ArpMode::Down:
+      index  = len - 1 - m_step % len;
+      m_step = m_step % len + 1;
+      break;
+    case ArpMode::UpDown:
+    {
+      int period = len > 1 ? 2 * len - 2 : 1;
+      int pos    = m_step % period;
+      index      = pos < len ? pos : period - pos;
+      m_step     = pos + 1;
+      break;
+    }
+    case ArpMode::Random:
+      m_randomSeed = m_randomSeed * 1664525 + 1013904223;
+      index = (int) ((m_randomSeed >> 16) % len);
+      break;
+    default:   // Up, AsPlayed
+      index  = m_step % len;
+      m_step = index + 1;
+      break;
+  }
+
+  int note = notes[index % count] + 12 * (index / count);
+  while (note > 127)
+    note -= 12;
+  return note;
+}
+
+
+char const * SynthArpeggiator::modeName(ArpMode value)
+{
+  static char const * names[] = { "UP", "DOWN", "UP-DOWN", "RANDOM", "AS PLAYED" };
+  return names[(int) value];
+}
+
+
+char const * SynthArpeggiator::divisionName(ArpDivision value)
+{
+  static char const * names[] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
+  return names[(int) value];
+}
+
+
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // PolySynth
 
 
@@ -1603,6 +1889,7 @@ static constexpr int GAIN_SHIFT = 20;
 
 PolySynth::PolySynth(int voices)
   : m_soundGenerator(nullptr),
+    m_arpeggiator(this),
     m_voicesCount(voices),
     m_waveform(SynthWaveform::Sawtooth),
     m_nextSteal(0),
@@ -1611,6 +1898,7 @@ PolySynth::PolySynth(int voices)
     m_lfoGain(1 << GAIN_SHIFT)
 {
   m_voices = new SynthVoice[voices];
+  memset(m_noteInc, 0, sizeof(m_noteInc));
   // default filter envelope: a short sweep that settles low (the amount is 0: the cutoff doesn't move)
   m_filterEnvelope.setAttack(5);
   m_filterEnvelope.setDecay(400);
@@ -1640,8 +1928,11 @@ void PolySynth::begin(SoundGenerator * soundGenerator)
   m_filterEnvelope.setSampleRate(sampleRate);
   m_filter.setSampleRate(sampleRate);
   m_lfo.setSampleRate(sampleRate);
+  m_arpeggiator.setSampleRate(sampleRate);
   for (int i = 0; i < m_voicesCount; ++i)
     m_voices[i].setSampleRate(sampleRate);
+  for (int note = 0; note < 128; ++note)
+    m_noteInc[note] = SynthVoice::phaseIncrement(440.0f * powf(2.0f, (note - 69) / 12.0f), sampleRate);
   soundGenerator->attach(&m_channel);
   m_channel.enable(true);
   soundGenerator->play(true);
@@ -1657,6 +1948,33 @@ void PolySynth::setWaveform(SynthWaveform value)
 
 
 void PolySynth::noteOn(int note)
+{
+  if (note < 0 || note > 127)
+    return;
+  // the arpeggiator always tracks the keys: it knows the held ones when enabled
+  m_arpeggiator.keyDown(note);
+  if (!m_arpeggiator.enabled())
+    startVoice(note);
+}
+
+
+void PolySynth::noteOff(int note)
+{
+  m_arpeggiator.keyUp(note);
+  if (!m_arpeggiator.enabled())
+    stopVoice(note);
+}
+
+
+void PolySynth::allNotesOff()
+{
+  m_arpeggiator.clear();
+  stopVoices();
+}
+
+
+// no floating point: also called inside the interrupt by the arpeggiator
+void PolySynth::startVoice(int note)
 {
   SynthVoice * voice = nullptr;
   // same note still sounding (releasing)? reuse its voice
@@ -1674,11 +1992,11 @@ void PolySynth::noteOn(int note)
   if (!voice)
     voice = &m_voices[m_nextSteal++ % m_voicesCount];
 
-  voice->noteOn(note);
+  voice->noteOn(note, m_noteInc[note]);
 }
 
 
-void PolySynth::noteOff(int note)
+void PolySynth::stopVoice(int note)
 {
   for (int i = 0; i < m_voicesCount; ++i)
     if (m_voices[i].note() == note && m_voices[i].state() != SynthVoiceState::Release)
@@ -1686,7 +2004,7 @@ void PolySynth::noteOff(int note)
 }
 
 
-void PolySynth::allNotesOff()
+void PolySynth::stopVoices()
 {
   for (int i = 0; i < m_voicesCount; ++i)
     m_voices[i].noteOff();
@@ -1710,9 +2028,10 @@ static inline int softClip(int x)
 }
 
 
-// runs inside the sound generator interrupt: fixed point only. Renders BLOCK_SIZE samples (-127..127)
-void PolySynth::renderBlock(int8_t * dest)
+// runs inside the sound generator interrupt: fixed point only. Renders BLOCK_SIZE samples (-32767..32767)
+void PolySynth::renderBlock(int16_t * dest)
 {
+  m_arpeggiator.advance(BLOCK_SIZE);
   m_lfo.advance(BLOCK_SIZE);
 
   int32_t sum[BLOCK_SIZE] = { };
@@ -1741,8 +2060,7 @@ void PolySynth::renderBlock(int8_t * dest)
     int gain = (int) (((int64_t) m_gain * m_lfoGain) >> GAIN_SHIFT);
     int out  = (int) (((int64_t) sum[i] * gain) >> GAIN_SHIFT);  // Q15
     out = softClip((out * MIX_HEADROOM) >> 15);
-    out = out * volume / 127;
-    dest[i] = iclamp((out + 128) >> 8, -127, 127);              // to 8 bit, rounded
+    dest[i] = iclamp(out * volume / 127, -32767, 32767);
   }
 }
 

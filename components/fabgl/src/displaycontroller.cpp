@@ -386,6 +386,10 @@ BitmappedDisplayController::BitmappedDisplayController()
   m_doubleBufferedEnabled               = false;
   m_mouseCursor.visible                 = false;
   m_backgroundPrimitiveTimeoutEnabled   = true;
+  m_primitivesHeld                      = false;
+  m_primitivesAdded                     = 0;
+  m_primitivesTaken                     = 0;
+  m_holdLimit                           = 0;
   m_spritesHidden                       = true;
 }
 
@@ -420,6 +424,7 @@ bool BitmappedDisplayController::suspendDoubleBuffering(bool value)
       m_execQueueAlt = xQueueCreate(BitmappedDisplayController::queueSize, sizeof(Primitive));
     }
     tswap(m_execQueueAlt, m_execQueue);
+    m_primitivesTaken = m_primitivesAdded - uxQueueMessagesWaiting(m_execQueue);   // holdPrimitives() counters
     m_doubleBufferedEnabled = !value;
   }
   return ret;
@@ -446,7 +451,12 @@ void BitmappedDisplayController::addPrimitive(Primitive & primitive)
 {
   if ((m_backgroundPrimitiveExecutionEnabled && m_doubleBufferedEnabled == false) || primitive.cmd == PrimitiveCmd::SwapBuffers) {
     primitiveReplaceDynamicBuffers(primitive);
+    if (m_primitivesHeld && uxQueueSpacesAvailable(m_execQueue) == 0)
+      m_primitivesHeld = false;   // the queue is full: let the background drawing empty it (no deadlock)
     xQueueSendToBack(m_execQueue, &primitive, portMAX_DELAY);
+    // counted after it is queued: a primitive added by another task during a hold is never counted before the hold
+    // and queued after the primitives of the holder
+    __atomic_add_fetch(&m_primitivesAdded, 1, __ATOMIC_SEQ_CST);
 
     if (m_doubleBufferedEnabled) {
       // wait notify from PrimitiveCmd::SwapBuffers executor
@@ -489,16 +499,38 @@ void BitmappedDisplayController::primitiveReplaceDynamicBuffers(Primitive & prim
 }
 
 
+// held (holdPrimitives()): only the primitives queued before the hold can be drawn
+bool IRAM_ATTR BitmappedDisplayController::primitiveAllowed()
+{
+  return !m_primitivesHeld || m_doubleBufferedEnabled || (int32_t) (m_primitivesTaken - m_holdLimit) < 0;
+}
+
+
 // call this only inside an ISR
 bool IRAM_ATTR BitmappedDisplayController::getPrimitiveISR(Primitive * primitive)
 {
-  return xQueueReceiveFromISR(m_execQueue, primitive, nullptr);
+  if (!primitiveAllowed() || !xQueueReceiveFromISR(m_execQueue, primitive, nullptr))
+    return false;
+  __atomic_add_fetch(&m_primitivesTaken, 1, __ATOMIC_SEQ_CST);
+  return true;
 }
 
 
 bool BitmappedDisplayController::getPrimitive(Primitive * primitive, int timeOutMS)
 {
-  return xQueueReceive(m_execQueue, primitive, msToTicks(timeOutMS));
+  if (!primitiveAllowed() || !xQueueReceive(m_execQueue, primitive, msToTicks(timeOutMS)))
+    return false;
+  __atomic_add_fetch(&m_primitivesTaken, 1, __ATOMIC_SEQ_CST);
+  return true;
+}
+
+
+void BitmappedDisplayController::holdPrimitives(bool value)
+{
+  if (value)
+    m_holdLimit = m_primitivesAdded;   // set before the hold: the primitives queued until now can still be drawn
+  __sync_synchronize();
+  m_primitivesHeld = value;
 }
 
 
@@ -512,6 +544,7 @@ void BitmappedDisplayController::waitForPrimitives()
 
 void BitmappedDisplayController::primitivesExecutionWait()
 {
+  m_primitivesHeld = false;   // the held primitives would never be drawn
   if (m_backgroundPrimitiveExecutionEnabled) {
     while (uxQueueMessagesWaiting(m_execQueue) > 0)
       taskYIELD();  // let same priority tasks run instead of spinning
@@ -543,8 +576,10 @@ void IRAM_ATTR BitmappedDisplayController::processPrimitives()
   suspendBackgroundPrimitiveExecution();
   Rect updateRect = Rect(SHRT_MAX, SHRT_MAX, SHRT_MIN, SHRT_MIN);
   Primitive prim;
-  while (xQueueReceive(m_execQueue, &prim, 0) == pdTRUE)
+  while (xQueueReceive(m_execQueue, &prim, 0) == pdTRUE) {
+    __atomic_add_fetch(&m_primitivesTaken, 1, __ATOMIC_SEQ_CST);
     execPrimitive(prim, updateRect, false);
+  }
   showSprites(updateRect);
   resumeBackgroundPrimitiveExecution();
   Primitive p(PrimitiveCmd::Refresh, updateRect);

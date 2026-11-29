@@ -5100,6 +5100,7 @@ struct uiAppProps {
   bool                 realtimeReshaping = false; /**< If true, a window is continuously repainted while being resized; otherwise an inverted outline rectangle is shown */
   bool                 realtimeMoving    = false; /**< If true, a window is continuously repainted while being moved; otherwise an inverted outline rectangle is shown */
   uiDialogStyleClasses dialogStyleClasses;        /**< Style classes of the message box and input box windows */
+  bool                 holdDrawingWhilePainting = false; /**< If true, the background drawing is held while a sequence of paint events is processed (BitmappedDisplayController::holdPrimitives()): a repainted control is never shown half drawn (erased) for a frame */
 };
 
 
@@ -5598,6 +5599,7 @@ protected:
 private:
 
   void preprocessEvent(uiEvent * event);
+  void postprocessEvent(uiEvent * event);
   void preprocessMouseEvent(uiEvent * event);
   void preprocessKeyboardEvent(uiEvent * event);
   void filterModalEvent(uiEvent * event);

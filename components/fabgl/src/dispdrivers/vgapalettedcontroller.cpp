@@ -260,6 +260,29 @@ void VGAPalettedController::calculateAvailableCyclesForDrawings()
 }
 
 
+// Drawing hides the sprites (the mouse pointer too) until the end of the batch: if the beam scans the pointer
+// meanwhile, the pointer blinks. When the beam is about to reach the pointer, the pointer is shown again and the
+// drawing waits until the beam has passed it (at most the pointer height plus POINTER_GUARD_LINES lines, and not
+// beyond the drawing time).
+static constexpr int POINTER_GUARD_LINES = 32;   // a primitive may take some lines to draw
+
+void VGAPalettedController::guardMousePointer(Rect & updateRect, uint32_t startCycle)
+{
+  auto pointer = mouseCursor();
+  if (!pointer->visible || !pointer->getFrame())
+    return;
+  int top    = pointer->y;
+  int bottom = top + pointer->getFrame()->height;
+  int line   = s_scanLine;
+  if (line >= m_viewPortHeight || line + POINTER_GUARD_LINES < top || line > bottom)
+    return;
+  showSprites(updateRect);
+  while (s_scanLine < m_viewPortHeight && s_scanLine <= bottom)
+    if (backgroundPrimitiveTimeoutEnabled() && getCycleCount() - startCycle >= m_primitiveExecTimeoutCycles)
+      break;
+}
+
+
 // we can use getCycleCount here because primitiveExecTask is pinned to a specific core (so cycle counter is the same)
 // getCycleCount() requires 0.07us, while esp_timer_get_time() requires 0.78us
 void VGAPalettedController::primitiveExecTask(void * arg)
@@ -275,6 +298,7 @@ void VGAPalettedController::primitiveExecTask(void * arg)
         Primitive prim;
         if (ctrl->getPrimitive(&prim, 0) == false)
           break;
+        ctrl->guardMousePointer(updateRect, startCycle);
         ctrl->execPrimitive(prim, updateRect, false);
         if (ctrl->m_primitiveProcessingSuspended)
           break;

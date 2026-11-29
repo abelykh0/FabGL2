@@ -1192,6 +1192,25 @@ public:
   void noteOn(int note);
 
   /**
+   * @brief Starts a note with a precalculated oscillator phase increment (no floating point: usable inside the
+   * sound generator interrupt)
+   *
+   * @param note MIDI note number
+   * @param phaseInc Phase increment per sample (see phaseIncrement())
+   */
+  void noteOn(int note, uint32_t phaseInc);
+
+  /**
+   * @brief Calculates the oscillator phase increment of a frequency
+   *
+   * @param frequency Frequency in Hertz
+   * @param sampleRate Sample rate in Hertz
+   *
+   * @return Phase increment per sample (limited to sample rate / 4)
+   */
+  static uint32_t phaseIncrement(float frequency, int sampleRate);
+
+  /**
    * @brief Releases the note (release phase)
    */
   void noteOff();
@@ -1301,15 +1320,245 @@ private:
 };
 
 
+/** \ingroup Enumerations
+ * @brief Note orders of SynthArpeggiator
+ */
+enum class ArpMode {
+  Up,         /**< From the lowest to the highest note */
+  Down,       /**< From the highest to the lowest note */
+  UpDown,     /**< Up then down (the highest and lowest notes are not repeated) */
+  Random,     /**< Random notes */
+  AsPlayed,   /**< In the order the keys were pressed */
+};
+
+
+/** \ingroup Enumerations
+ * @brief Note lengths (steps) of SynthArpeggiator, relative to the tempo (a beat is a quarter note)
+ */
+enum class ArpDivision {
+  Quarter,            /**< 1/4: one note per beat */
+  Eighth,             /**< 1/8: two notes per beat */
+  EighthTriplet,      /**< 1/8T: three notes per beat */
+  Sixteenth,          /**< 1/16: four notes per beat */
+  SixteenthTriplet,   /**< 1/16T: six notes per beat */
+  ThirtySecond,       /**< 1/32: eight notes per beat */
+};
+
+
+class PolySynth;
+
+
+/**
+ * @brief Arpeggiator of PolySynth: plays the held notes one at a time, in a pattern, at the tempo
+ *
+ * When enabled, PolySynth::noteOn() and PolySynth::noteOff() don't play the notes: they add and remove them from the
+ * arpeggio. The pattern (mode) repeats the notes over one to four octaves. Each step lasts a division of the beat;
+ * the gate sets how much of the step the note sounds (100% = legato).
+ * With latch on, the notes keep playing after the keys are released; the next key pressed after releasing all keys
+ * starts a new arpeggio (keys pressed while others are held are added to it).
+ *
+ * The arpeggiator runs inside the sound generator interrupt (fixed point, block resolution: 16 samples), so its
+ * timing doesn't depend on the application. Get it with PolySynth::arpeggiator().
+ *
+ * Example:
+ *
+ *     auto & arp = synth.arpeggiator();
+ *     arp.setMode(ArpMode::UpDown);
+ *     arp.setOctaves(2);
+ *     arp.setTempo(120);
+ *     arp.setDivision(ArpDivision::Sixteenth);
+ *     arp.setLatch(true);
+ *     arp.setEnabled(true);
+ *     synth.noteOn(60);    // C4, E4, G4: arpeggiated
+ *     synth.noteOn(64);
+ *     synth.noteOn(67);
+ *
+ * @ingroup audio
+ */
+class SynthArpeggiator {
+
+public:
+
+  /** @brief Maximum number of notes in the arpeggio (more notes are ignored) */
+  static constexpr int MAX_NOTES   = 16;
+
+  /** @brief Minimum tempo in beats per minute */
+  static constexpr int MIN_TEMPO   = 30;
+
+  /** @brief Maximum tempo in beats per minute */
+  static constexpr int MAX_TEMPO   = 300;
+
+  /** @brief Maximum octaves range */
+  static constexpr int MAX_OCTAVES = 4;
+
+  /** @brief Minimum gate (percent of the step) */
+  static constexpr int MIN_GATE    = 5;
+
+  SynthArpeggiator(PolySynth * synth);
+
+  /**
+   * @brief Sets the sample rate (PolySynth sets it automatically)
+   *
+   * @param value Sample rate in Hertz
+   */
+  void setSampleRate(int value);
+
+  /**
+   * @brief Enables or disables the arpeggiator
+   *
+   * Enabling it releases the notes playing: the held keys become the arpeggio. Disabling it stops the arpeggio and
+   * forgets the latched notes; the keys still held play again when pressed again.
+   *
+   * @param value True to enable
+   */
+  void setEnabled(bool value);
+
+  /** @brief Determines whether the arpeggiator is enabled */
+  bool enabled()                    { return m_enabled; }
+
+  /**
+   * @brief Sets the note order
+   *
+   * @param value The mode
+   */
+  void setMode(ArpMode value)       { m_mode = value; }
+
+  /** @brief Gets the note order */
+  ArpMode mode()                    { return m_mode; }
+
+  /**
+   * @brief Sets the octaves range: the notes are repeated one octave higher for each octave
+   *
+   * @param value 1..MAX_OCTAVES
+   */
+  void setOctaves(int value);
+
+  /** @brief Gets the octaves range */
+  int octaves()                     { return m_octaves; }
+
+  /**
+   * @brief Sets the tempo
+   *
+   * @param bpm Beats (quarter notes) per minute, MIN_TEMPO..MAX_TEMPO
+   */
+  void setTempo(int bpm);
+
+  /** @brief Gets the tempo in beats per minute */
+  int tempo()                       { return m_tempo; }
+
+  /**
+   * @brief Sets the length of a step
+   *
+   * @param value The division of the beat
+   */
+  void setDivision(ArpDivision value);
+
+  /** @brief Gets the length of a step */
+  ArpDivision division()            { return m_division; }
+
+  /**
+   * @brief Sets the gate: how much of the step the note sounds
+   *
+   * @param percent MIN_GATE..100 (100 = legato: the note is released when the next one starts)
+   */
+  void setGate(int percent);
+
+  /** @brief Gets the gate (percent) */
+  int gate()                        { return m_gate; }
+
+  /**
+   * @brief Sets the latch: the notes keep playing after the keys are released
+   *
+   * Turning the latch off removes the notes whose keys are not held.
+   *
+   * @param value True to keep the notes
+   */
+  void setLatch(bool value);
+
+  /** @brief Determines whether the latch is on */
+  bool latch()                      { return m_latch; }
+
+  /** @brief Gets the number of notes in the arpeggio (held and latched) */
+  int notesCount()                  { return m_count; }
+
+  /** @brief Gets the note playing now (-1 = none) */
+  int playingNote()                 { return m_playing; }
+
+  /**
+   * @brief Gets the name of a mode
+   *
+   * @param value The mode
+   *
+   * @return Name in upper case (for example "UP-DOWN")
+   */
+  static char const * modeName(ArpMode value);
+
+  /**
+   * @brief Gets the name of a division
+   *
+   * @param value The division
+   *
+   * @return Name (for example "1/16T")
+   */
+  static char const * divisionName(ArpDivision value);
+
+private:
+
+  friend class PolySynth;
+
+  // from PolySynth::noteOn() / noteOff() / allNotesOff() (application task)
+  void keyDown(int note);
+  void keyUp(int note);
+  void clear();
+
+  // from PolySynth::renderBlock() (sound generator interrupt)
+  void advance(int samples);
+  int nextNote();
+
+  void updateTiming();
+  void removeReleased();
+
+  PolySynth *          m_synth;
+  portMUX_TYPE         m_lock;
+
+  // notes, protected by m_lock (application task and interrupt)
+  int8_t               m_notes[MAX_NOTES];     // in the order they were added
+  bool                 m_held[MAX_NOTES];      // key still pressed
+  int                  m_count;
+
+  volatile bool        m_enabled;
+  volatile bool        m_running;              // interrupt side of m_enabled
+  volatile bool        m_restart;              // first note added: start the pattern now
+  volatile ArpMode     m_mode;
+  int                  m_octaves;
+  int                  m_tempo;
+  ArpDivision          m_division;
+  int                  m_gate;
+  bool                 m_latch;
+  int                  m_sampleRate;
+  volatile int         m_stepLenQ8;            // step length in samples (Q8)
+  volatile int         m_gateLenQ8;            // note length in samples (Q8)
+
+  // interrupt state
+  int                  m_phaseQ8;              // position inside the step
+  int                  m_step;
+  volatile int         m_playing;
+  uint32_t             m_randomSeed;
+};
+
+
 
 /**
  * @brief A polyphonic synthesizer: a pool of SynthVoice objects sharing the envelopes and the filter parameters
  *
- * The voices are mixed (at 16 bit resolution) into a single SoundGenerator channel. The mix is scaled by an
+ * The voices are mixed (at 16 bit resolution) into a single SoundGenerator channel. With the oversampled output
+ * (SoundGenerator::setOversampling()) the mix keeps its 16 bit resolution on the 8 bit DAC: quiet sounds (release
+ * tails, low cutoff) don't get the buzz of the 8 bit quantization. The mix is scaled by an
  * automatic gain of 1 / sqrt(sum of the envelope levels), so the loudness stays about the same when more notes
  * play together, and the gain changes smoothly when notes start or end. A soft limiter bends the peaks that
  * exceed the headroom (a single note uses 3/4 of the full scale) instead of clipping them.
  * When all voices are busy a new note steals a releasing voice, otherwise the oldest one.
+ * The arpeggiator (arpeggiator()) can play the held notes one at a time.
  *
  * Example:
  *
@@ -1374,7 +1623,7 @@ public:
   void noteOff(int note);
 
   /**
-   * @brief Releases all notes
+   * @brief Releases all notes (and clears the arpeggio, latched notes included)
    */
   void allNotesOff();
 
@@ -1392,6 +1641,11 @@ public:
    * @brief Gets the LFO, shared by all voices: it modulates the filter cutoff and the amplitude
    */
   SynthLFO & lfo()                  { return m_lfo; }
+
+  /**
+   * @brief Gets the arpeggiator. When enabled, noteOn() and noteOff() set the notes of the arpeggio
+   */
+  SynthArpeggiator & arpeggiator()  { return m_arpeggiator; }
 
   /** @brief Gets the filter parameters, shared by all voices */
   ResonantLowPassFilter & filter()  { return m_filter; }
@@ -1428,14 +1682,22 @@ public:
 
 private:
 
+  friend class SynthArpeggiator;
+
+  // voice allocation, fixed point (also called by the arpeggiator inside the interrupt)
+  void startVoice(int note);
+  void stopVoice(int note);
+  void stopVoices();
+
   // samples rendered at once (see SynthVoice::render())
   static constexpr int BLOCK_SIZE = SynthVoice::CONTROL_PERIOD;
 
-  // the SoundGenerator channel: plays the mix of the voices, rendered in blocks
+  // the SoundGenerator channel: plays the mix of the voices, rendered in blocks at 16 bit. getSample16() is used
+  // with the oversampled output (SoundGenerator::setOversampling()), getSample() rounds it to 8 bit
   class Channel : public WaveformGenerator {
   public:
     Channel(PolySynth * synth) : m_synth(synth), m_pos(BLOCK_SIZE) { }
-    int getSample()
+    int getSample16()
     {
       if (m_pos >= BLOCK_SIZE) {
         m_synth->renderBlock(m_block);
@@ -1443,20 +1705,27 @@ private:
       }
       return m_block[m_pos++];
     }
+    int getSample()
+    {
+      int x = (getSample16() + 128) >> 8;
+      return x > 127 ? 127 : (x < -127 ? -127 : x);
+    }
     void setFrequency(int value)    { }
   private:
     PolySynth * m_synth;
-    int8_t      m_block[BLOCK_SIZE];
+    int16_t     m_block[BLOCK_SIZE];
     int         m_pos;
   };
 
-  void renderBlock(int8_t * dest);
+  void renderBlock(int16_t * dest);
 
   SoundGenerator *      m_soundGenerator;
   ADSREnvelope          m_envelope;
   ADSREnvelope          m_filterEnvelope;
   ResonantLowPassFilter m_filter;
   SynthLFO              m_lfo;
+  SynthArpeggiator      m_arpeggiator;
+  uint32_t              m_noteInc[128];   // oscillator phase increment of each MIDI note
   SynthVoice *          m_voices;
   int                   m_voicesCount;
   SynthWaveform         m_waveform;

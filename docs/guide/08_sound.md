@@ -87,7 +87,7 @@ soundGenerator.setOversampling(16);   // before the first play()
 
 It is off by default (factor 1: the output is the same as without it). It works only in DAC mode and costs CPU time
 in the sound interrupt (about 20 cycles per output sample) and DMA memory (2 * 128 * factor bytes). Only the
-generators that override getSample16() gain resolution (fabgl::DrumMachine does it); the others are interpolated
+generators that override getSample16() gain resolution (fabgl::DrumMachine and fabgl::PolySynth do it); the others are interpolated
 from their 8 bit samples, which still removes the steps of the 8 bit output at the sample rate.
 
 
@@ -109,7 +109,10 @@ The voices work at 16 bit resolution: square, pulse and sawtooth are band-limite
 above half the sample rate don't fold back as non-harmonic tones. PolySynth mixes the voices into one
 SoundGenerator channel (PolySynth::channel()) with an automatic gain of 1 / sqrt(sum of the envelope levels): the
 loudness stays about the same when more notes play together and changes smoothly when notes start or end. A soft
-limiter bends the peaks instead of clipping them.
+limiter bends the peaks instead of clipping them. The mix has 16 bit resolution: with the oversampled output
+(SoundGenerator::setOversampling(), see @ref sound_oversampling) quiet sounds, like release tails and low cutoff
+settings, don't get the buzz of the 8 bit DAC quantization. Oversampling doesn't change the aliasing of the
+oscillators: it is set by the sample rate of the sound generator.
 
 ```cpp
 SoundGenerator soundGenerator;
@@ -146,6 +149,29 @@ ResonantLowPassFilter::responseDB() returns the filter response at a frequency, 
 resonanceFromPosition() map a 0..100 control to the cutoff (logarithmic scale) and to the resonance,
 SynthLFO::rateFromPosition() to the LFO rate, SynthVoice::waveformShape() and SynthLFO::waveformShape() return
 the shape of a waveform, fabgl::midiNoteName() and PolySynth::noteFrequency() convert MIDI note numbers.
+
+The arpeggiator (PolySynth::arpeggiator(), fabgl::SynthArpeggiator) plays the held notes one at a time. When it is
+enabled, noteOn() and noteOff() add and remove notes of the arpeggio instead of playing them. The mode (fabgl::ArpMode:
+up, down, up-down, random, as played) sets the order, the notes are repeated over 1-4 octaves, every step lasts a
+division of the beat (fabgl::ArpDivision: 1/4 to 1/32, with triplets) at the tempo, and the gate sets how much of the
+step the note sounds. With latch on, the notes keep playing after the keys are released: the next key pressed after
+releasing all keys starts a new arpeggio. The arpeggiator runs inside the sound generator interrupt (16 sample
+resolution), so the timing doesn't depend on the application.
+
+```cpp
+auto & arp = synth.arpeggiator();
+arp.setMode(ArpMode::UpDown);
+arp.setOctaves(2);
+arp.setTempo(120);                       // BPM
+arp.setDivision(ArpDivision::Sixteenth);
+arp.setGate(50);                         // percent of the step
+arp.setLatch(true);
+arp.setEnabled(true);
+
+synth.noteOn(60);                        // C major chord, arpeggiated
+synth.noteOn(64);
+synth.noteOn(67);
+```
 The @ref example_Synth example combines the synthesizer with the synth controls of the GUI (see @ref gui_synth_controls).
 
 

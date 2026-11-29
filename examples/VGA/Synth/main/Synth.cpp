@@ -36,14 +36,19 @@
  *    Z / X          : octave down / up
  *    1 .. 5         : select waveform
  *    PGUP / PGDN    : previous / next preset
+ *    F1             : arpeggiator on / off
+ *    F2             : arpeggiator latch on / off
  *
  * The sound is produced by fabgl::PolySynth: each note is played by a voice (an oscillator followed by a
  * resonant low-pass filter, shaped by an ADSR envelope; a second ADSR envelope moves the filter cutoff; an LFO
- * modulates cutoff and amplitude). The interface uses the FabGL synth controls (uiKnob, uiToggleSwitch,
+ * modulates cutoff and amplitude). The arpeggiator plays the held notes one at a time (up, down, up-down, random or
+ * as played, over 1-4 octaves), with a latch that keeps the last notes playing after the keys are released.
+ * The interface uses the FabGL synth controls (uiKnob, uiToggleSwitch,
  * uiLevelBar, uiLedBar, uiStepper, uiTileSelector, uiGraph, uiPianoKeyboard), themed by a uiStyle and a custom
  * 16-color palette.
  *
- * 64 presets (presets.h: classic synthesizer sounds) can be edited and saved to the NVS flash partition.
+ * 64 presets (presets.h: classic synthesizer sounds, arpeggiator settings included) can be edited and saved to the
+ * NVS flash partition.
  */
 
 
@@ -153,6 +158,7 @@ enum StyleClass {
   STYLE_DIALOG,         // save dialog frame
   STYLE_DIALOG_LABEL,
   STYLE_EDIT,           // preset name edit box (the only focusable control)
+  STYLE_ARP_VALUE,      // value of an arpeggiator level bar (tempo, gate)
 };
 
 
@@ -339,6 +345,16 @@ struct SynthStyle : uiStyle {
         break;
       }
 
+      case STYLE_ARP_VALUE:
+      {
+        auto & s = ((uiLabel *) object)->labelStyle();
+        s.backgroundColor = ink(Ink::Panel);
+        s.textFont        = SmallFont;
+        s.textColor       = ink(Ink::Amber);
+        s.textAlign       = uiHAlign::Right;
+        break;
+      }
+
       case STYLE_WAVE_NAME:
       {
         auto & s = ((uiLabel *) object)->labelStyle();
@@ -464,6 +480,7 @@ static char const * KeyLabels[PIANO_KEYS] = {
 //   | FabGL SYNTH  8-VOICE POLYPHONIC SYNTHESIZER    VOICES ######## |  header
 //   | [OSCILLATOR/LFO  ] [ENVELOPE        ] [LOW-PASS FILTER     ] |  panels: graph + controls
 //   | [PRESET  SAVE/RESET  |  OCTAVE  |  MASTER VOLUME            ] |  strip
+//   | [ARP LATCH MODE OCT / TEMPO RATE GATE                       ] |  arpeggiator
 //   | [ piano keyboard                                            ] |
 //   +--------------------------------------------------------------+
 
@@ -491,6 +508,10 @@ public:
     onTimer = [&](uiTimerHandle) {
       updateVoiceLeds();
       updatePresetModified();
+      // the filter graph follows the cutoff and resonance knobs at most every timer tick: dragging a knob produces
+      // many changes, each graph repaint is hundreds of primitives (the drawing would lag behind the knob)
+      if (m_filterGraphPending)
+        updateFilterGraph();
     };
 
 
@@ -498,9 +519,10 @@ public:
     createEnvelopePanel(panelRect(1));
     createFilterPanel(panelRect(2));
     createStrip(stripRect());
+    createArpeggiator(arpRect());
 
     // on screen keyboard
-    m_piano = new uiPianoKeyboard(this, Point(12, 310), Size(616, 162), PIANO_KEYS, true, STYLE_PIANO);
+    m_piano = new uiPianoKeyboard(this, Point(12, PIANO_Y), Size(616, 472 - PIANO_Y), PIANO_KEYS, true, STYLE_PIANO);
     m_piano->setKeyLabels(KeyLabels);
     m_piano->onNoteOn  = [&](int note) { synth.noteOn(note); };
     m_piano->onNoteOff = [&](int note) { synth.noteOff(note); };
@@ -529,6 +551,12 @@ public:
         case fabgl::VK_PAGEDOWN:
           selectPreset(m_presetIndex + 1);
           break;
+        case fabgl::VK_F1:
+          enableArpeggiator(!synth.arpeggiator().enabled());
+          break;
+        case fabgl::VK_F2:
+          setArpLatch(!synth.arpeggiator().latch());
+          break;
         default:
           break;
       }
@@ -552,7 +580,12 @@ private:
   static constexpr int StripCols[3] = { 18, 330, 484 };
 
   static Rect panelRect(int index)          { return Rect(PanelCols[index], PANEL_Y, PanelCols[index] + PANEL_W - 1, PANEL_Y + PANEL_H - 1); }
+  static constexpr int ARP_Y   = PANEL_Y + PANEL_H + 6 + 64 + 6;
+  static constexpr int ARP_H   = 60;
+  static constexpr int PIANO_Y = ARP_Y + ARP_H + 7;
+
   static Rect stripRect()                   { return Rect(8, PANEL_Y + PANEL_H + 6, 631, PANEL_Y + PANEL_H + 6 + 63); }
+  static Rect arpRect()                     { return Rect(8, ARP_Y, 631, ARP_Y + ARP_H - 1); }
   static int  controlsY()                   { return PANEL_Y + 24 + GRAPH_H + 8; }
 
   uiGraph * addGraph(Rect const & panel)
@@ -841,12 +874,12 @@ private:
     m_cutoffKnob = addKnob(kx, kw, "CUTOFF", 0, 100, 70, [&](uiKnob * k) {
       synth.filter().setCutoff(ResonantLowPassFilter::cutoffFromPosition(k->position()));
       k->setValueTextFmt("%d Hz", synth.filter().cutoff());
-      updateFilterGraph();
+      m_filterGraphPending = true;
     });
     m_resonanceKnob = addKnob(kx + kw, kw, "RESONANCE", 0, 100, 50, [&](uiKnob * k) {
       synth.filter().setResonance(ResonantLowPassFilter::resonanceFromPosition(k->position()));
       k->setValueTextFmt("%d %%", k->position());
-      updateFilterGraph();
+      m_filterGraphPending = true;
     });
     // how much the filter envelope moves the cutoff (100% = the whole range, about 7 octaves)
     m_envAmountKnob = addKnob(kx + kw * 2, kw, "ENV AMT", -100, 100, 40, [&](uiKnob * k) {
@@ -872,6 +905,7 @@ private:
   // response in dB * 10 for each column of the plot area
   void updateFilterGraph()
   {
+    m_filterGraphPending = false;
     if (m_batchUpdate) {
       m_filterGraphDirty = true;
       return;
@@ -943,10 +977,179 @@ private:
   }
 
 
+  //// arpeggiator ////
+
+  // Two rows of controls, each one preceded by its label (painted by paintBackground()):
+  //   ARP [switch]  LATCH [switch]  MODE [UP DOWN UP/DN RAND ORDER]  OCT [1 2 3 4]
+  //   TEMPO [bar] value  RATE [1/4 1/8 1/8T 1/16 1/16T 1/32]  GATE [bar] value
+  // A control is placed after its label: position(row, label, width) returns its left side and advances the row
+
+  struct ArpLabel {
+    char const * text;
+    int          x;
+    int          y;
+  };
+
+  static constexpr int ARP_LABELS    = 7;
+  static constexpr int ARP_LABEL_GAP = 6;    // between a label and its control
+  static constexpr int ARP_GROUP_GAP = 14;   // between a control and the next label
+  static constexpr int ARP_CTRL_H    = 20;
+
+  int arpRowY(int row)                      { return arpRect().Y1 + 7 + row * (ARP_CTRL_H + 7); }
+
+  // adds the label of a group, returns the left side of its control
+  int arpLabel(int & x, int row, char const * text)
+  {
+    m_arpLabels[m_arpLabelsCount++] = { text, x, arpRowY(row) + (ARP_CTRL_H - SmallFont->height) / 2 };
+    x += canvas()->textExtent(SmallFont, text) + strlen(text) + ARP_LABEL_GAP;   // bold text
+    return x;
+  }
+
+  // a text tile (the tiles of mode, octaves and rate)
+  static void paintTextTile(uiTileSelector * tiles, Rect const & r, bool selected, char const * text)
+  {
+    drawText(tiles->canvas(), SmallFont, selected ? Ink::Amber : Ink::Dim, (r.X1 + r.X2) / 2, r.Y1 + (r.height() - SmallFont->height) / 2, text, Align::Center);
+  }
+
+  uiTileSelector * addArpTiles(int x, int row, int count, int tileWidth)
+  {
+    auto tiles = new uiTileSelector(this, Point(x, arpRowY(row)), Size(count * tileWidth + (count - 1) * 4, ARP_CTRL_H), true, STYLE_TILES);
+    for (int i = 0; i < count; ++i)
+      tiles->items().append("");
+    return tiles;
+  }
+
+  // a level bar followed by its value label
+  uiLevelBar * addArpBar(int & x, int row, int width, int valueWidth, int min, int max, uiLabel * & valueLabel)
+  {
+    auto bar = new uiLevelBar(this, Point(x, arpRowY(row)), Size(width, ARP_CTRL_H), true, STYLE_LEVELBAR);
+    bar->levelBarProps().showPercentage = false;
+    bar->levelBarProps().segments       = 12;
+    bar->levelBarProps().highSegments   = 0;
+    bar->setRange(min, max);
+    valueLabel = new uiLabel(this, "", Point(x + width + 2, arpRowY(row)), Size(valueWidth, ARP_CTRL_H), true, STYLE_ARP_VALUE);
+    x += width + 2 + valueWidth + ARP_GROUP_GAP;
+    return bar;
+  }
+
+  void createArpeggiator(Rect const & r)
+  {
+    static char const * modeNames[] = { "UP", "DOWN", "UP/DN", "RAND", "ORDER" };
+    static char const * octNames[]  = { "1", "2", "3", "4" };
+
+    auto & arp = synth.arpeggiator();
+
+    // first row
+    int x = r.X1 + 10;
+
+    m_arpSwitch = new uiToggleSwitch(this, Point(arpLabel(x, 0, "ARP"), arpRowY(0) + 2), Size(48, 16), arp.enabled(), true, STYLE_SWITCH);
+    m_arpSwitch->onChange = [&]() { enableArpeggiator(m_arpSwitch->checked()); };
+    x += 48 + ARP_GROUP_GAP;
+
+    m_latchSwitch = new uiToggleSwitch(this, Point(arpLabel(x, 0, "LATCH"), arpRowY(0) + 2), Size(48, 16), arp.latch(), true, STYLE_SWITCH);
+    m_latchSwitch->onChange = [&]() { setArpLatch(m_latchSwitch->checked()); };
+    x += 48 + ARP_GROUP_GAP;
+
+    m_arpModeTiles = addArpTiles(arpLabel(x, 0, "MODE"), 0, 5, 42);
+    m_arpModeTiles->onPaintTile = [&](int index, Rect const & r, bool selected) { paintTextTile(m_arpModeTiles, r, selected, modeNames[index]); };
+    m_arpModeTiles->onChange    = [&]() { synth.arpeggiator().setMode((ArpMode) m_arpModeTiles->selectedItem()); };
+    x += m_arpModeTiles->size().width + ARP_GROUP_GAP;
+
+    m_arpOctTiles = addArpTiles(arpLabel(x, 0, "OCT"), 0, SynthArpeggiator::MAX_OCTAVES, 20);
+    m_arpOctTiles->onPaintTile = [&](int index, Rect const & r, bool selected) { paintTextTile(m_arpOctTiles, r, selected, octNames[index]); };
+    m_arpOctTiles->onChange    = [&]() { synth.arpeggiator().setOctaves(m_arpOctTiles->selectedItem() + 1); };
+
+    // second row
+    x = r.X1 + 10;
+
+    arpLabel(x, 1, "TEMPO");
+    m_arpTempo = addArpBar(x, 1, 90, 50, SynthArpeggiator::MIN_TEMPO, SynthArpeggiator::MAX_TEMPO, m_arpTempoValue);
+    m_arpTempo->onChange = [&]() {
+      synth.arpeggiator().setTempo(m_arpTempo->position());
+      m_arpTempoValue->setTextFmt("%d BPM", synth.arpeggiator().tempo());
+    };
+
+    m_arpRateTiles = addArpTiles(arpLabel(x, 1, "RATE"), 1, 6, 34);
+    m_arpRateTiles->onPaintTile = [&](int index, Rect const & r, bool selected) {
+      paintTextTile(m_arpRateTiles, r, selected, SynthArpeggiator::divisionName((ArpDivision) index));
+    };
+    m_arpRateTiles->onChange = [&]() { synth.arpeggiator().setDivision((ArpDivision) m_arpRateTiles->selectedItem()); };
+    x += m_arpRateTiles->size().width + ARP_GROUP_GAP;
+
+    arpLabel(x, 1, "GATE");
+    m_arpGate = addArpBar(x, 1, 56, 34, SynthArpeggiator::MIN_GATE, 100, m_arpGateValue);
+    m_arpGate->onChange = [&]() {
+      synth.arpeggiator().setGate(m_arpGate->position());
+      m_arpGateValue->setTextFmt("%d %%", synth.arpeggiator().gate());
+    };
+
+    PresetArp defaults;
+    applyArp(defaults);
+  }
+
+  void enableArpeggiator(bool value)
+  {
+    if (value == synth.arpeggiator().enabled() && value == m_arpSwitch->checked())
+      return;   // nothing changes: no repaint
+    synth.arpeggiator().setEnabled(value);
+    m_arpSwitch->setChecked(value);
+  }
+
+  void setArpLatch(bool value)
+  {
+    if (value == synth.arpeggiator().latch() && value == m_latchSwitch->checked())
+      return;   // nothing changes: no repaint
+    synth.arpeggiator().setLatch(value);
+    m_latchSwitch->setChecked(value);
+  }
+
+  // selects a tile (its onChange applies the value): no repaint when already selected
+  static void selectTile(uiTileSelector * tiles, int index)
+  {
+    if (tiles->selectedItem() != index) {
+      tiles->selectItem(index);
+      tiles->onChange();
+    }
+  }
+
+  // sets a level bar (its onChange applies the value and updates the value label)
+  static void setBar(uiLevelBar * bar, int value)
+  {
+    if (bar->position() != value)
+      bar->setPosition(value);
+    else
+      bar->onChange();   // value label, also when the position doesn't change (first time)
+  }
+
+  // arpeggiator controls (and so the synth) from a preset
+  void applyArp(PresetArp const & a)
+  {
+    selectTile(m_arpModeTiles, fabgl::iclamp(a.mode, 0, (int) ArpMode::AsPlayed));
+    selectTile(m_arpOctTiles, fabgl::iclamp(a.octaves, 1, SynthArpeggiator::MAX_OCTAVES) - 1);
+    selectTile(m_arpRateTiles, fabgl::iclamp(a.division, 0, (int) ArpDivision::ThirtySecond));
+    setBar(m_arpTempo, fabgl::iclamp(a.tempo, SynthArpeggiator::MIN_TEMPO, SynthArpeggiator::MAX_TEMPO));
+    setBar(m_arpGate, fabgl::iclamp(a.gate, SynthArpeggiator::MIN_GATE, 100));
+    setArpLatch(a.latch);
+    enableArpeggiator(a.on);
+  }
+
+  void captureArp(PresetArp & a)
+  {
+    auto & arp = synth.arpeggiator();
+    a.on       = arp.enabled();
+    a.mode     = (uint8_t) arp.mode();
+    a.octaves  = arp.octaves();
+    a.tempo    = arp.tempo();
+    a.division = (uint8_t) arp.division();
+    a.gate     = arp.gate();
+    a.latch    = arp.latch();
+  }
+
+
   //// presets ////
 
   static constexpr char const * PREFS_NAMESPACE = "synth";
-  static constexpr int          PREFS_VERSION   = 1;     // change it when the Preset layout changes
+  static constexpr int          PREFS_VERSION   = 2;     // change it when the Preset layout changes (2: arpeggiator)
 
 public:
 
@@ -956,12 +1159,17 @@ public:
     memcpy(m_presets, FactoryPresets, sizeof(m_presets));
     fabgl::Preferences prefs;
     if (prefs.begin(PREFS_NAMESPACE, true)) {
-      if (prefs.getInt("version", 0) == PREFS_VERSION) {
+      // version 1 presets have no arpeggiator settings (they get the defaults: off)
+      int version = prefs.getInt("version", 0);
+      if (version == 1 || version == PREFS_VERSION) {
+        size_t size = version == 1 ? PRESET_V1_SIZE : sizeof(Preset);
         for (int i = 0; i < PRESETS_COUNT; ++i) {
           char key[8];
           snprintf(key, sizeof(key), "p%02d", i);
           Preset preset;
-          if (prefs.getBytes(key, &preset, sizeof(Preset)) == sizeof(Preset)) {
+          if (prefs.getBytes(key, &preset, sizeof(Preset)) == size) {
+            if (version == 1)
+              preset.arp = PresetArp();
             preset.name[PRESET_NAME_SIZE - 1] = 0;
             m_presets[i] = preset;
           }
@@ -1019,6 +1227,8 @@ private:
     setKnob(m_lfoKnobs[1], p.lfoCutoff);
     setKnob(m_lfoKnobs[2], p.lfoAmp);
 
+    applyArp(p.arp);
+
     m_batchUpdate = false;
     if (m_envGraphDirty)
       updateEnvelopeGraph();
@@ -1041,7 +1251,7 @@ private:
   // the current sound, from the controls
   void capturePreset(Preset & p)
   {
-    memset(&p, 0, sizeof(Preset));
+    p = Preset();
     strlcpy(p.name, m_presets[m_presetIndex].name, PRESET_NAME_SIZE);
     p.wave      = (uint8_t) synth.waveform();
     auto & env  = synth.envelope();
@@ -1062,6 +1272,7 @@ private:
     p.lfoRate   = m_lfoKnobs[0]->position();
     p.lfoCutoff = m_lfoKnobs[1]->position();
     p.lfoAmp    = m_lfoKnobs[2]->position();
+    captureArp(p.arp);
   }
 
   // shows "NN NAME", with "*" when the sound differs from the stored preset
@@ -1134,9 +1345,14 @@ private:
     m_presets[slot] = preset;
     fabgl::Preferences prefs;
     if (prefs.begin(PREFS_NAMESPACE)) {
-      char key[8];
-      snprintf(key, sizeof(key), "p%02d", slot);
-      prefs.putBytes(key, &preset, sizeof(Preset));
+      // presets saved by an older version: rewritten in the current layout (they are all loaded in m_presets)
+      bool upgrade = prefs.getInt("version", PREFS_VERSION) != PREFS_VERSION;
+      for (int i = 0; i < PRESETS_COUNT; ++i) {
+        char key[8];
+        snprintf(key, sizeof(key), "p%02d", i);
+        if (i == slot || (upgrade && prefs.isKey(key)))
+          prefs.putBytes(key, &m_presets[i], sizeof(Preset));
+      }
       prefs.putInt("version", PREFS_VERSION);
       prefs.end();
     }
@@ -1176,6 +1392,11 @@ private:
     drawText(cv, SmallFont, Ink::Text, StripCols[2], r.Y1 + 5, "MASTER VOLUME", Align::Left, true);
     for (int i = 1; i < 3; ++i)
       drawLine(cv, Ink::Edge, StripCols[i] - 10, r.Y1 + 8, StripCols[i] - 10, r.Y2 - 8);
+
+    // arpeggiator
+    drawPanel(cv, arpRect(), nullptr);
+    for (int i = 0; i < m_arpLabelsCount; ++i)
+      drawText(cv, SmallFont, Ink::Text, m_arpLabels[i].x, m_arpLabels[i].y, m_arpLabels[i].text, Align::Left, true);
   }
 
   void updateVoiceLeds()
@@ -1222,12 +1443,24 @@ private:
   uiKnob *          m_resonanceKnob;
   uiKnob *          m_envAmountKnob;
   uiToggleSwitch *  m_filterSwitch;
+  uiToggleSwitch *  m_arpSwitch;
+  uiToggleSwitch *  m_latchSwitch;
+  uiTileSelector *  m_arpModeTiles;
+  uiTileSelector *  m_arpOctTiles;
+  uiTileSelector *  m_arpRateTiles;
+  uiLevelBar *      m_arpTempo;
+  uiLevelBar *      m_arpGate;
+  uiLabel *         m_arpTempoValue;
+  uiLabel *         m_arpGateValue;
+  ArpLabel          m_arpLabels[ARP_LABELS];
+  int               m_arpLabelsCount = 0;
   Preset            m_presets[PRESETS_COUNT];
   int               m_presetIndex    = 0;
   int               m_presetModified = -1;   // -1 = unknown
   bool              m_batchUpdate    = false;
   bool              m_envGraphDirty  = false;
   bool              m_filterGraphDirty = false;
+  bool              m_filterGraphPending = false;   // cutoff or resonance changed: graph updated by the timer
   int               m_envX[5] = { };   // envelope vertices (plot area coordinates)
   int               m_envY[5] = { };   // envelope levels (0..100)
 };
@@ -1242,9 +1475,14 @@ class SynthApp : public uiApp {
 
   void init()
   {
+    // DAC at 16 * 16 KHz with noise shaping: the 16 bit mix of PolySynth keeps its resolution on the 8 bit DAC
+    soundGenerator.setOversampling(16);
     synth.begin(&soundGenerator);
 
     setStyle(&synthStyle);
+
+    // a repainted knob (erase + redraw) is never shown half drawn: the drawing waits for the whole repaint
+    appProps().holdDrawingWhilePainting = true;
 
     auto frame = new SynthFrame(rootWindow());
     frame->loadPresets();
@@ -1261,6 +1499,10 @@ class SynthApp : public uiApp {
 extern "C" void app_main()
 {
   PS2Controller.begin(PS2Preset::KeyboardPort0_MousePort1, KbdMode::GenerateVirtualKeys);
+
+  // a repaint of a graph is about 900 primitives: with the default queue (1024) the knob and the graph repaints of a
+  // drag fill it up (11 bytes per primitive)
+  fabgl::BitmappedDisplayController::queueSize = 2048;
 
   DisplayController.begin();
   DisplayController.setResolution(VGA_640x480_60Hz);

@@ -2,8 +2,8 @@
 
 **FabGL Synth**: an 8-voice polyphonic synthesizer played with the PS/2 keyboard (like a piano) or with the mouse
 on an on-screen keyboard. Each voice has its own ADSR envelopes and resonant low-pass filter, all computed in
-fixed point inside the sound generator interrupt. 64 presets with classic synthesizer sounds can be edited and
-saved.
+fixed point inside the sound generator interrupt. An arpeggiator with latch plays the held notes one at a time.
+64 presets with classic synthesizer sounds can be edited and saved.
 
 ## Screen
 
@@ -27,13 +27,15 @@ A dark "hardware synth" panel with a custom 16-color palette:
   the arrow buttons select the previous / next preset, SAVE and RESET (see Presets below)
 - **Octave**: the arrow buttons move the keyboard down and up one octave (from C1 to C6)
 - **Master volume**: a segmented level bar
+- **Arpeggiator** (see Arpeggiator below): ARP and LATCH switches, MODE and OCT tiles, TEMPO bar, RATE tiles,
+  GATE bar
 - **On-screen keyboard**: two octaves plus the final C. Keys pressed from the PS/2 keyboard and from the mouse are
   highlighted; the letters of the PS/2 keys are drawn on the keys
 
 All the controls change the sound while you play, and the graphs follow them.
 
 Knobs: drag up or down with the mouse button pressed, or use the mouse wheel; double click restores the initial
-value. Master volume: click or drag on the bar, or use the mouse wheel.
+value. Master volume, tempo and gate: click or drag on the bar, or use the mouse wheel.
 
 ## Keys
 
@@ -50,16 +52,36 @@ The PS/2 keyboard works like a piano keyboard (two rows of keys, the upper row g
 | `Z` / `X` | Octave down / up |
 | `1` ... `5` | Select the waveform |
 | `PGUP` / `PGDN` | Previous / next preset |
+| `F1` | Arpeggiator on / off |
+| `F2` | Arpeggiator latch on / off |
 
 With the mouse, click a key of the on-screen keyboard; drag with the button pressed to slide between notes
 (glissando).
 
 When more than 8 notes are requested, the synth reuses a voice that is releasing, otherwise the oldest one.
 
+## Arpeggiator
+
+When ARP is on, the held keys are not played together: the arpeggiator plays them one at a time, in a loop, at the
+tempo. Keys pressed while others are held are added to the arpeggio, released keys are removed.
+
+| Control | Values |
+|---|---|
+| ARP | On / off (`F1`). Turning it on while keys are held starts the arpeggio from them |
+| LATCH | On / off (`F2`). On: the notes keep playing after the keys are released; the next key pressed after releasing all keys starts a new arpeggio. Turning it off stops the notes whose keys are not held |
+| MODE | UP (low to high), DOWN (high to low), UP/DN (up then down, the top and bottom notes are not repeated), RAND (random), ORDER (in the order the keys were pressed) |
+| OCT | 1-4: the notes are repeated one octave higher for each octave |
+| TEMPO | 30-300 BPM (beats, quarter notes, per minute) |
+| RATE | Length of a step: 1/4, 1/8, 1/8T (triplet), 1/16, 1/16T, 1/32 of a whole note |
+| GATE | 5-100 %: how much of the step the note sounds (100 % = legato) |
+
+The arpeggio starts as soon as the first key is pressed. Up to 16 notes are arpeggiated. The arpeggiator runs inside
+the sound generator interrupt, so its timing doesn't depend on the user interface.
+
 ## Presets
 
-A preset stores all the controls: waveform, both envelopes, filter (switch, cutoff, resonance, envelope amount)
-and LFO (waveform, rate, depths). Selecting a preset sets the controls; then every control can be changed, and a
+A preset stores all the controls: waveform, both envelopes, filter (switch, cutoff, resonance, envelope amount),
+LFO (waveform, rate, depths) and arpeggiator (all its controls, ARP and LATCH included). Selecting a preset sets the controls; then every control can be changed, and a
 `*` after the preset name shows that the sound differs from the stored one. Changes are lost when another preset is
 selected, unless they are saved.
 
@@ -69,6 +91,7 @@ selected, unless they are saved.
 - **RESET** loads the factory sound of the current preset into the controls (it is not stored until SAVE: select
   the preset again to get back the saved sound).
 
+Presets saved by an older version of the example (without arpeggiator) are loaded with the arpeggiator off.
 The synth starts with preset 01. Erasing the flash (`idf.py erase-flash`) restores all the factory
 presets. The factory sounds are defined in `main/presets.h`:
 
@@ -82,6 +105,8 @@ presets. The factory sounds are defined in `main/presets.h`:
 | 47-54 | Plucks and bells | PLUCK, HARP, KOTO, MARIMBA, BELL, MUSIC BOX, STEEL DRUM, PIZZICATO |
 | 55-64 | Sequencer sounds and effects | ARP SYNTH, BLIP, SAMPLE AND HOLD, TREMOLO KEYS, WAH SYNTH, SIREN, SPACE WIND, SCI-FI DRONE, HELICOPTER, INIT |
 
+ARP SYNTH (55) and BLIP (56) have the arpeggiator on, with latch: hold a chord and release it.
+
 The oscillator has no pitch modulation: "vibrato" presets use a light tremolo, and the "wind" and "drone"
 sounds use the filter resonance instead of noise.
 
@@ -91,6 +116,9 @@ sounds use the filter resonance instead of noise.
   and filter ADSR envelopes) and a shared `SynthLFO`, mixed into one `fabgl::SoundGenerator` channel, with shared `ADSREnvelope` and
   `ResonantLowPassFilter` parameters. The DSP runs in 16 bit fixed point inside the sound generator interrupt
   (Q28 four-pole zero-delay-feedback ladder)
+- The oversampled DAC output (`SoundGenerator::setOversampling(16)`: 16 KHz x 16 with noise shaping), so the 16
+  bit mix of the synth keeps its resolution on the 8 bit DAC (no buzz on quiet sounds and release tails)
+- `fabgl::SynthArpeggiator` (`PolySynth::arpeggiator()`): arpeggiator with latch, timed inside the sound generator
 - The synth controls of the GUI: `uiKnob`, `uiToggleSwitch`, `uiLevelBar`, `uiLedBar`, `uiStepper`,
   `uiTileSelector` (with tiles painted by the application), `uiGraph` (with overlays painted by the application)
   and `uiPianoKeyboard`

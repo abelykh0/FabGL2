@@ -828,6 +828,24 @@ public:
   bool backgroundPrimitiveTimeoutEnabled()          { return m_backgroundPrimitiveTimeoutEnabled; }
 
   /**
+   * @brief Holds (or releases) the background drawing of the primitives added from now on
+   *
+   * While held, the background drawing (vertical retrace task or interrupt) still draws the primitives queued before
+   * the hold, and stops at the first one added after it: those are drawn after the release. A sequence of primitives
+   * that erases and redraws an area (a repaint) isn't shown half done for a frame (flickering) when the background
+   * drawing would start in the middle of it.
+   * It doesn't block: the hold is released automatically when the queue is full and by primitivesExecutionWait()
+   * (Canvas::waitCompletion()), so it can't deadlock. Ignored with double buffering. Not nested.
+   * uiApp uses it while it paints (see uiAppProps::holdDrawingWhilePainting).
+   *
+   * @param value True to hold, false to release
+   */
+  void holdPrimitives(bool value);
+
+  /** @brief Determines whether the background drawing is held (see holdPrimitives()) */
+  bool primitivesHeld()                             { return m_primitivesHeld; }
+
+  /**
    * @brief Suspends drawings.
    *
    * Suspends drawing by disabling the vertical sync interrupt.<br>
@@ -1069,6 +1087,14 @@ private:
 
   bool                   m_backgroundPrimitiveExecutionEnabled; // when False primitives are execute immediately
   volatile bool          m_backgroundPrimitiveTimeoutEnabled;   // when False VSyncInterrupt() has not timeout
+
+  // holdPrimitives(): primitives added to and taken from m_execQueue (wrapping counters), limit of the hold
+  volatile bool          m_primitivesHeld;
+  volatile uint32_t      m_primitivesAdded;
+  volatile uint32_t      m_primitivesTaken;
+  volatile uint32_t      m_holdLimit;
+
+  bool primitiveAllowed();
 
   void *                 m_sprites;       // pointer to array of sprite structures
   int                    m_spriteSize;    // size of sprite structure
