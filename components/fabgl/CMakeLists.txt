@@ -41,7 +41,7 @@ idf_component_register(
                ulp
                soc
                hal
-  PRIV_REQUIRES esp_mm esp_psram esp_hw_support esp_rom efuse
+  PRIV_REQUIRES esp_mm esp_psram esp_hw_support esp_rom efuse bt
 )
 
 # -fno-strict-aliasing: the library reinterprets pixel and buffer data through pointers of different types

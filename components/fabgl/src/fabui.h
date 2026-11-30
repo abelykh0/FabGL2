@@ -150,6 +150,7 @@ enum uiEventID {
   UIEVT_CREATE,
   UIEVT_CHILDSETFOCUS,  // a UIEVT_SETFOCUS has been sent to a child
   UIEVT_CHILDKILLFOCUS, // a UIEVT_KILLFOCUS has been sent to a child
+  UIEVT_USER,           // posted by the application (uiApp::postEvent()), parameters in params.user
 };
 
 
@@ -186,6 +187,13 @@ struct uiFocusInfo {
 };
 
 
+/** @brief Parameters of an application event (UIEVT_USER) */
+struct uiUserEventInfo {
+  uint32_t code;   /**< Application defined code */
+  uint32_t data;   /**< Application defined data */
+};
+
+
 struct uiEvent {
   uiEvtHandler * dest;
   uiEventID      id;
@@ -211,6 +219,8 @@ struct uiEvent {
     int exitCode;
     // event: UIEVT_SETFOCUS, UIEVT_KILLFOCUS, UIEVT_CHILDKILLFOCUS, UIEVT_CHILDSETFOCUS
     uiFocusInfo focusInfo;
+    // event: UIEVT_USER
+    uiUserEventInfo user;
 
     uiEventParams() { memset((void *) this, 0, sizeof(uiEventParams)); }
   } params;
@@ -5199,6 +5209,9 @@ public:
 
   /**
    * @brief Places an event in the event queue and returns without waiting for the receiver to process the event
+   *
+   * It can be called from other tasks. An application can post its own events with id UIEVT_USER (parameters in
+   * uiEvent::params.user) to a window: they are processed in the application task by the window processEvent().
    *
    * @param event Event to send. The event is copied.
    *

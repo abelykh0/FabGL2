@@ -175,6 +175,40 @@ synth.noteOn(67);
 The @ref example_Synth example combines the synthesizer with the synth controls of the GUI (see @ref gui_synth_controls).
 
 
+# MIDI input over Bluetooth {#sound_blemidi}
+
+fabgl::BLEMIDI makes the ESP32 a Bluetooth LE MIDI device (BLE-MIDI peripheral): it advertises the standard
+BLE-MIDI service, a central (an iPad, a Mac, a BLE-MIDI adapter like CME WIDI connected to a MIDI keyboard) connects
+to it and sends MIDI messages. The packets are decoded (timestamps, running status, several messages per packet;
+system exclusive and Active Sensing are discarded) and the messages (fabgl::MIDIMessage) are queued, read with
+BLEMIDI::getMessage(). When the central disconnects an "All Notes Off" (controller 123) is queued for every channel.
+BLEMIDI::onMessages is called in the Bluetooth task when new messages are queued: use it to wake the task that reads
+them, for example posting a `UIEVT_USER` event to a window (see @ref gui_events).
+
+```cpp
+fabgl::BLEMIDI midi;
+
+extern "C" void app_main() {
+  fabgl::BLEMIDI::releaseClassicBTMemory();   // first: before the display allocates its frame buffer
+  ...
+  midi.begin("FabGL Synth");
+  ...
+  fabgl::MIDIMessage msg;
+  while (midi.getMessage(&msg))
+    if ((msg.status & 0xF0) == 0x90 && msg.data2)      // note on (velocity 0 = note off)
+      synth.noteOn(msg.data1);
+}
+```
+
+The NimBLE host must be enabled in the application sdkconfig (`CONFIG_BT_ENABLED`, `CONFIG_BT_NIMBLE_ENABLED`,
+`CONFIG_BTDM_CTRL_MODE_BLE_ONLY`; the class documentation lists the suggested options), otherwise BLEMIDI::begin()
+returns false. Bluetooth needs a lot of internal RAM: about 23 KB reserved at boot (after releaseClassicBTMemory())
+plus 13 KB of static data, then 30-40 KB allocated by NimBLE and the controller (less with smaller NimBLE pools: the
+@ref example_Synth sdkconfig.defaults uses about 80 KB in all). The reserved area also splits the internal RAM, so
+large buffers get smaller blocks. With a VGA16Controller at 640x480 (150 KB frame buffer) there is not enough
+memory: the Synth example uses a 640x400 viewport inside the 640x480 video mode.
+
+
 # Drum machine {#sound_drum}
 
 fabgl::DrumMachine is a sample based drum machine with a step sequencer, in the style of the classic early eighties

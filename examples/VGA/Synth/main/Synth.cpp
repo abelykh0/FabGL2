@@ -39,6 +39,9 @@
  *    F1             : arpeggiator on / off
  *    F2             : arpeggiator latch on / off
  *
+ * It is also a Bluetooth LE MIDI device ("FabGL Synth", fabgl::BLEMIDI): a BLE-MIDI central (an iPad, a Mac, a
+ * CME WIDI adapter connected to a MIDI keyboard...) plays it on any channel.
+ *
  * The sound is produced by fabgl::PolySynth: each note is played by a voice (an oscillator followed by a
  * resonant low-pass filter, shaped by an ADSR envelope; a second ADSR envelope moves the filter cutoff; an LFO
  * modulates cutoff and amplitude). The arpeggiator plays the held notes one at a time (up, down, up-down, random or
@@ -54,6 +57,10 @@
 
 #include <math.h>
 #include <ctype.h>
+#include <atomic>
+
+#include "esp_log.h"
+#include "esp_heap_caps.h"
 
 #include "fabgl.h"
 #include "fabui.h"
@@ -64,12 +71,20 @@
 using fabgl::uiStyle;
 using fabgl::uiObject;
 using fabgl::uiWindow;
+using fabgl::uiEvent;
 
 
 fabgl::VGA16Controller DisplayController;
 fabgl::PS2Controller   PS2Controller;
 SoundGenerator         soundGenerator;
 PolySynth              synth;
+fabgl::BLEMIDI         midi;
+
+
+// Bluetooth needs about 80 KB of internal RAM: the frame buffer has 400 lines (128 KB) instead of 480. The video mode
+// stays 640x480 (square pixels), the screen is centered with black bands at the top and at the bottom
+static constexpr int SCREEN_W = 640;
+static constexpr int SCREEN_H = 400;
 
 
 
@@ -504,9 +519,15 @@ public:
 
     // voices activity
     int ledsW = synth.voicesCount() * 16 - 4;
-    m_voiceLeds = new uiLedBar(this, Point(624 - ledsW, 19), Size(ledsW, 8), synth.voicesCount(), true, STYLE_LEDBAR);
+    m_voiceLeds = new uiLedBar(this, Point(624 - ledsW, HEADER_LEDS_Y), Size(ledsW, 8), synth.voicesCount(), true, STYLE_LEDBAR);
+
+    // MIDI connection, left of "VOICES"
+    int voicesLabelX = m_voiceLeds->pos().X - 8 - boldTextExtent(SmallFont, "VOICES");
+    m_midiLed = new uiLedBar(this, Point(voicesLabelX - 20 - 12, HEADER_LEDS_Y), Size(12, 8), 1, true, STYLE_LEDBAR);
+
     onTimer = [&](uiTimerHandle) {
       updateVoiceLeds();
+      m_midiLed->setLed(0, midi.connected() ? 1 : 0);
       updatePresetModified();
       // the filter graph follows the cutoff and resonance knobs at most every timer tick: dragging a knob produces
       // many changes, each graph repaint is hundreds of primitives (the drawing would lag behind the knob)
@@ -522,10 +543,12 @@ public:
     createArpeggiator(arpRect());
 
     // on screen keyboard
-    m_piano = new uiPianoKeyboard(this, Point(12, PIANO_Y), Size(616, 472 - PIANO_Y), PIANO_KEYS, true, STYLE_PIANO);
+    m_piano = new uiPianoKeyboard(this, Point(12, PIANO_Y), Size(616, SCREEN_H - 8 - PIANO_Y), PIANO_KEYS, true, STYLE_PIANO);
     m_piano->setKeyLabels(KeyLabels);
-    m_piano->onNoteOn  = [&](int note) { synth.noteOn(note); };
-    m_piano->onNoteOff = [&](int note) { synth.noteOff(note); };
+    // MIDI notes are played by processMIDI(): the keys it presses only show them. A key released by the piano
+    // itself (octave change) doesn't stop a note still held on the MIDI keyboard
+    m_piano->onNoteOn  = [&](int note) { if (!m_midiInput) synth.noteOn(note); };
+    m_piano->onNoteOff = [&](int note) { if (!m_midiInput && !m_midiNotes[note]) synth.noteOff(note); };
     updateOctave();
 
     // PS/2 keyboard
@@ -569,24 +592,102 @@ public:
     };
   }
 
+  // UIEVT_USER code posted when BLE-MIDI messages are waiting (see SynthApp::init())
+  static constexpr uint32_t EVENT_MIDI = 1;
+
+  // set by the Bluetooth task when it posts EVENT_MIDI, cleared before the messages are read
+  static std::atomic<bool> midiEventPending;
+
+  void processEvent(uiEvent * event)
+  {
+    if (event->id == fabgl::UIEVT_USER && event->params.user.code == EVENT_MIDI)
+      processMIDI();
+    else
+      uiFrame::processEvent(event);
+  }
+
 private:
 
-  // layout
-  static constexpr int PANEL_Y = 50;
+  //// MIDI input ////
+
+  // key press source of the notes received from MIDI (the piano uses bit 0 for the mouse, bit 1 for the keyboard)
+  static constexpr uint8_t MIDISource = 4;
+
+  // Plays the received messages (any channel): note on/off, all notes off (controllers 120 and 123). Runs in the
+  // application task like the PS/2 keyboard and the mouse, so the synth is driven by one task only
+  void processMIDI()
+  {
+    midiEventPending = false;
+    fabgl::MIDIMessage msg;
+    while (midi.getMessage(&msg)) {
+      switch (msg.status & 0xF0) {
+        case 0x90:
+          if (msg.data2) {
+            midiNoteOn(msg.data1);
+            break;
+          }
+          [[fallthrough]];   // velocity 0 = note off
+        case 0x80:
+          midiNoteOff(msg.data1);
+          break;
+        case 0xB0:
+          if (msg.data1 == 120 || msg.data1 == 123)
+            for (int note = 0; note < 128; ++note)
+              midiNoteOff(note);
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  void midiNoteOn(int note)
+  {
+    if (note > 127 || m_midiNotes[note])
+      return;
+    m_midiNotes[note] = true;
+    synth.noteOn(note);
+    // shows the note when it is on the piano
+    m_midiInput = true;
+    m_piano->press(note - m_piano->baseNote(), MIDISource);
+    m_midiInput = false;
+  }
+
+  void midiNoteOff(int note)
+  {
+    if (note > 127 || !m_midiNotes[note])
+      return;
+    m_midiNotes[note] = false;
+    synth.noteOff(note);
+    m_midiInput = true;
+    m_piano->release(note - m_piano->baseNote(), MIDISource);
+    m_midiInput = false;
+  }
+
+
+  // layout (400 lines): header, panels, strip, arpeggiator, piano
+  static constexpr int HEADER_LINE_Y = 36;                        // line below the logo
+  static constexpr int HEADER_LEDS_Y = 15;
+  static constexpr int PANEL_Y = 42;
   static constexpr int PANEL_W = 204;
-  static constexpr int PANEL_H = 182;
-  static constexpr int GRAPH_H = 64;
+  static constexpr int PANEL_H = 166;
+  static constexpr int GRAPH_H = 52;
   static constexpr int PanelCols[3] = { 8, 218, 428 };
-  static constexpr int StripCols[3] = { 18, 330, 484 };
+  static constexpr int StripCols[3] = { 18, 350, 504 };
+  static constexpr int STRIP_Y = PANEL_Y + PANEL_H + 5;
+  static constexpr int STRIP_H = 48;
+  static constexpr int STRIP_CTRL_H = 26;
+  static constexpr int ARP_Y   = STRIP_Y + STRIP_H + 5;
+  static constexpr int ARP_H   = 58;
+  static constexpr int PIANO_Y = ARP_Y + ARP_H + 6;
 
   static Rect panelRect(int index)          { return Rect(PanelCols[index], PANEL_Y, PanelCols[index] + PANEL_W - 1, PANEL_Y + PANEL_H - 1); }
-  static constexpr int ARP_Y   = PANEL_Y + PANEL_H + 6 + 64 + 6;
-  static constexpr int ARP_H   = 60;
-  static constexpr int PIANO_Y = ARP_Y + ARP_H + 7;
-
-  static Rect stripRect()                   { return Rect(8, PANEL_Y + PANEL_H + 6, 631, PANEL_Y + PANEL_H + 6 + 63); }
+  static Rect stripRect()                   { return Rect(8, STRIP_Y, 631, STRIP_Y + STRIP_H - 1); }
   static Rect arpRect()                     { return Rect(8, ARP_Y, 631, ARP_Y + ARP_H - 1); }
-  static int  controlsY()                   { return PANEL_Y + 24 + GRAPH_H + 8; }
+  static int  controlsY()                   { return PANEL_Y + 24 + GRAPH_H + 6; }
+
+  // width of a text drawn by drawText() in bold
+  int boldTextExtent(fabgl::FontInfo const * font, char const * text) { return canvas()->textExtent(font, text) + strlen(text); }
 
   uiGraph * addGraph(Rect const & panel)
   {
@@ -652,7 +753,7 @@ private:
 
   void createLFOPage(Rect const & panel)
   {
-    static constexpr int TILES_H = 24;
+    static constexpr int TILES_H = 20;
 
     // LFO waveform tiles and shape, in the graph area
     m_lfoTiles = new uiTileSelector(this, Point(panel.X1 + 8, panel.Y1 + 24), Size(PANEL_W - 16, TILES_H), true, STYLE_TILES);
@@ -954,23 +1055,25 @@ private:
 
   //// strip: presets, octave, master volume ////
 
+  static constexpr int PRESET_W = 200;   // preset stepper (SAVE and RESET on its right)
+
   void createStrip(Rect const & strip)
   {
-    int y = strip.Y1 + 22;
+    int y = strip.Y1 + 17;
 
-    m_presetStepper = new uiStepper(this, Point(StripCols[0], y), Size(232, 36), true, STYLE_PRESET);
+    m_presetStepper = new uiStepper(this, Point(StripCols[0], y), Size(PRESET_W, STRIP_CTRL_H), true, STYLE_PRESET);
     m_presetStepper->onStep = [&](int delta) { selectPreset(m_presetIndex + delta); };
 
-    auto save = new uiButton(this, "SAVE", Point(StripCols[0] + 238, y), Size(56, 17), uiButtonKind::Button, true, STYLE_BUTTON);
+    auto save = new uiButton(this, "SAVE", Point(StripCols[0] + PRESET_W + 6, y), Size(44, STRIP_CTRL_H), uiButtonKind::Button, true, STYLE_BUTTON);
     save->onClick = [&]() { savePresetDialog(); };
 
-    auto reset = new uiButton(this, "RESET", Point(StripCols[0] + 238, y + 19), Size(56, 17), uiButtonKind::Button, true, STYLE_BUTTON);
+    auto reset = new uiButton(this, "RESET", Point(StripCols[0] + PRESET_W + 54, y), Size(44, STRIP_CTRL_H), uiButtonKind::Button, true, STYLE_BUTTON);
     reset->onClick = [&]() { applyPreset(FactoryPresets[m_presetIndex]); };
 
-    m_octave = new uiStepper(this, Point(StripCols[1], y), Size(134, 36), true, STYLE_STEPPER);
+    m_octave = new uiStepper(this, Point(StripCols[1], y), Size(134, STRIP_CTRL_H), true, STYLE_STEPPER);
     m_octave->onStep = [&](int delta) { changeOctave(delta); };
 
-    auto volume = new uiLevelBar(this, Point(StripCols[2], y + 8), Size(strip.X2 - 10 - StripCols[2], 20), true, STYLE_LEVELBAR);
+    auto volume = new uiLevelBar(this, Point(StripCols[2], y + 3), Size(strip.X2 - 10 - StripCols[2], 20), true, STYLE_LEVELBAR);
     volume->setRange(0, 127);
     volume->onChange = [=]() { soundGenerator.setVolume(volume->position()); };
     volume->setPosition(100);
@@ -995,7 +1098,7 @@ private:
   static constexpr int ARP_GROUP_GAP = 14;   // between a control and the next label
   static constexpr int ARP_CTRL_H    = 20;
 
-  int arpRowY(int row)                      { return arpRect().Y1 + 7 + row * (ARP_CTRL_H + 7); }
+  int arpRowY(int row)                      { return arpRect().Y1 + 6 + row * (ARP_CTRL_H + 6); }
 
   // adds the label of a group, returns the left side of its control
   int arpLabel(int & x, int row, char const * text)
@@ -1292,7 +1395,7 @@ private:
   void savePresetDialog()
   {
     static constexpr int W = 300, H = 160;
-    auto dialog = new uiFrame(app()->rootWindow(), "SAVE PRESET", Point((640 - W) / 2, 120), Size(W, H), false, STYLE_DIALOG);
+    auto dialog = new uiFrame(app()->rootWindow(), "SAVE PRESET", Point((SCREEN_W - W) / 2, (SCREEN_H - H) / 2), Size(W, H), false, STYLE_DIALOG);
     dialog->frameProps().resizeable        = false;
     dialog->frameProps().hasMaximizeButton = false;
     dialog->frameProps().hasMinimizeButton = false;
@@ -1366,16 +1469,22 @@ private:
   {
     auto cv = canvas();
 
-    // header: logo, tagline, voices
+    // header: logo, tagline, MIDI connection, voices
     int x = 16;
-    drawText(cv, BigFont, Ink::Text, x, 10, "FabGL", Align::Left, true);
+    drawText(cv, BigFont, Ink::Text, x, 6, "FabGL", Align::Left, true);
     x += cv->textExtent(BigFont, "FabGL") + 14;
-    drawText(cv, BigFont, Ink::Amber, x, 10, "SYNTH", Align::Left, true);
+    drawText(cv, BigFont, Ink::Amber, x, 6, "SYNTH", Align::Left, true);
     int logoEnd = x + cv->textExtent(BigFont, "SYNTH") + 5;
-    drawText(cv, SmallFont, Ink::Dim, logoEnd + 14, 19, "8-VOICE POLYPHONIC SYNTHESIZER");
-    drawText(cv, SmallFont, Ink::Dim, m_voiceLeds->pos().X - 8, 17, "VOICES", Align::Right, true);
-    drawLine(cv, Ink::Edge, 8, 42, 631, 42);
-    fillRect(cv, Ink::Amber, Rect(16, 41, logoEnd, 43));
+    int textY   = HEADER_LEDS_Y - 2;
+    int midiX   = m_midiLed->pos().X - 6;
+    drawText(cv, SmallFont, Ink::Dim, midiX, textY, "MIDI", Align::Right, true);
+    drawText(cv, SmallFont, Ink::Dim, m_voiceLeds->pos().X - 8, textY, "VOICES", Align::Right, true);
+    char const * tagline = "8-VOICE POLYPHONIC SYNTHESIZER";
+    if (logoEnd + 14 + cv->textExtent(SmallFont, tagline) > midiX - boldTextExtent(SmallFont, "MIDI") - 16)
+      tagline = "POLYPHONIC SYNTHESIZER";
+    drawText(cv, SmallFont, Ink::Dim, logoEnd + 14, textY + 2, tagline);
+    drawLine(cv, Ink::Edge, 8, HEADER_LINE_Y, 631, HEADER_LINE_Y);
+    fillRect(cv, Ink::Amber, Rect(16, HEADER_LINE_Y - 1, logoEnd, HEADER_LINE_Y + 1));
 
     // panels
     drawPanel(cv, panelRect(0), "OSCILLATOR");
@@ -1385,13 +1494,13 @@ private:
     // strip
     Rect r = stripRect();
     drawPanel(cv, r, nullptr);
-    drawText(cv, SmallFont, Ink::Text, StripCols[0], r.Y1 + 5, "PRESET", Align::Left, true);
-    drawText(cv, SmallFont, Ink::Dim,  StripCols[0] + 232, r.Y1 + 5, "PGUP / PGDN", Align::Right);
-    drawText(cv, SmallFont, Ink::Text, StripCols[1], r.Y1 + 5, "OCTAVE", Align::Left, true);
-    drawText(cv, SmallFont, Ink::Dim,  StripCols[1] + 134, r.Y1 + 5, "Z / X", Align::Right);
-    drawText(cv, SmallFont, Ink::Text, StripCols[2], r.Y1 + 5, "MASTER VOLUME", Align::Left, true);
+    drawText(cv, SmallFont, Ink::Text, StripCols[0], r.Y1 + 3, "PRESET", Align::Left, true);
+    drawText(cv, SmallFont, Ink::Dim,  StripCols[0] + PRESET_W + 98, r.Y1 + 3, "PGUP / PGDN", Align::Right);
+    drawText(cv, SmallFont, Ink::Text, StripCols[1], r.Y1 + 3, "OCTAVE", Align::Left, true);
+    drawText(cv, SmallFont, Ink::Dim,  StripCols[1] + 134, r.Y1 + 3, "Z / X", Align::Right);
+    drawText(cv, SmallFont, Ink::Text, StripCols[2], r.Y1 + 3, "MASTER VOLUME", Align::Left, true);
     for (int i = 1; i < 3; ++i)
-      drawLine(cv, Ink::Edge, StripCols[i] - 10, r.Y1 + 8, StripCols[i] - 10, r.Y2 - 8);
+      drawLine(cv, Ink::Edge, StripCols[i] - 10, r.Y1 + 6, StripCols[i] - 10, r.Y2 - 6);
 
     // arpeggiator
     drawPanel(cv, arpRect(), nullptr);
@@ -1424,6 +1533,9 @@ private:
   }
 
   uiPianoKeyboard * m_piano;
+  uiLedBar *        m_midiLed;
+  bool              m_midiNotes[128] = { };   // notes held on the MIDI keyboard
+  bool              m_midiInput = false;      // the piano is showing a MIDI note: its callbacks don't play
   uiTileSelector *  m_waveTiles;
   uiLabel *         m_waveName;
   uiGraph *         m_waveGraph;
@@ -1466,6 +1578,9 @@ private:
 };
 
 
+std::atomic<bool> SynthFrame::midiEventPending { false };
+
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Application
@@ -1491,6 +1606,23 @@ class SynthApp : public uiApp {
     setFocusedWindow(frame);
 
     setTimer(frame, 40);   // voices activity leds
+
+    // BLE-MIDI: the Bluetooth task wakes the application with an event, the frame reads the messages.
+    // Started once (run() is called again only if the application quits)
+    midi.onMessages = [this, frame]() {
+      if (!SynthFrame::midiEventPending.exchange(true)) {
+        uiEvent evt(frame, fabgl::UIEVT_USER);
+        evt.params.user.code = SynthFrame::EVENT_MIDI;
+        if (!postEvent(&evt))
+          SynthFrame::midiEventPending = false;   // queue full: the next message posts again
+      }
+    };
+    static bool midiStarted = false;
+    if (!midiStarted)
+      midiStarted = midi.begin("FabGL Synth");
+
+    ESP_LOGI("Synth", "free internal RAM %u bytes (largest block %u)", heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL),
+             heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
   }
 
 } app;
@@ -1498,14 +1630,18 @@ class SynthApp : public uiApp {
 
 extern "C" void app_main()
 {
+  // the internal RAM reserved for classic Bluetooth (BLE-MIDI doesn't use it) goes to the frame buffer
+  fabgl::BLEMIDI::releaseClassicBTMemory();
+
   PS2Controller.begin(PS2Preset::KeyboardPort0_MousePort1, KbdMode::GenerateVirtualKeys);
 
-  // a repaint of a graph is about 900 primitives: with the default queue (1024) the knob and the graph repaints of a
-  // drag fill it up (11 bytes per primitive)
-  fabgl::BitmappedDisplayController::queueSize = 2048;
+  // default queue (1024 primitives, 11 bytes each): uiGraph draws a whole graph in about 100-300 primitives
+  fabgl::BitmappedDisplayController::queueSize = 1024;
 
   DisplayController.begin();
-  DisplayController.setResolution(VGA_640x480_60Hz);
+  DisplayController.setResolution(VGA_640x480_60Hz, SCREEN_W, SCREEN_H);
+  if (DisplayController.getViewPortHeight() < SCREEN_H)
+    ESP_LOGW("Synth", "not enough memory: the frame buffer has %d of %d lines", DisplayController.getViewPortHeight(), SCREEN_H);
   setupPalette();
 
   // adjust this to center screen in your monitor

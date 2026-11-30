@@ -281,6 +281,7 @@
 #include "devdrivers/DS3231.h"
 #include "comdrivers/serialport.h"
 #include "comdrivers/uartstream.h"
+#include "comdrivers/blemidi.h"
 #include "scene.h"
 #include "collisiondetector.h"
 #include "devdrivers/soundgen.h"

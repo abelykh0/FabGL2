@@ -112,7 +112,26 @@ frame->onKeyUp = [&](uiKeyEventInfo const & key) {
 ```
 
 Event handlers run in the GUI task, so they can safely create, modify and destroy windows. From other tasks,
-send an event with uiApp::postEvent() instead of touching windows directly.
+send an event with uiApp::postEvent() instead of touching windows directly. An application event has id
+`UIEVT_USER` and two values in `params.user` (fabgl::uiUserEventInfo: `code` and `data`); the destination window
+receives it in its processEvent():
+
+```cpp
+class MyFrame : public uiFrame {
+  ...
+  void processEvent(uiEvent * event) {
+    if (event->id == UIEVT_USER && event->params.user.code == DATA_READY)
+      readData();                       // GUI task
+    else
+      uiFrame::processEvent(event);
+  }
+};
+
+// another task
+uiEvent evt(frame, UIEVT_USER);
+evt.params.user.code = DATA_READY;
+app.postEvent(&evt);                    // false if the event queue is full
+```
 
 
 # Updating the screen {#gui_repaint}

@@ -35,7 +35,7 @@
 
 /**
  * @defgroup comm Communication
- * @brief Streams, serial port, UART and I2C.
+ * @brief Streams, serial port, UART, I2C and BLE-MIDI input.
  */
 
 /**

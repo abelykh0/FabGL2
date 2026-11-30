@@ -6528,27 +6528,43 @@ void uiGraph::paintGraph()
 
   onPaintBackground(plot);
 
+  // Few primitives (the drawing queue holds them until the drawing task executes them): adjacent columns of the
+  // filled area with the same top are one rectangle, the curve is a polyline (one primitive per vertex) and
+  // horizontal runs are a single segment
   if (m_count > 1) {
     // area below the curve
     if (m_graphProps.fillArea) {
-      cv->setPenColor(m_graphStyle.fillColor);
+      cv->setBrushColor(m_graphStyle.fillColor);
+      int runX = -1, runY = 0;
       for (int i = 1; i < m_count; ++i) {
         int x1 = indexToX(i - 1), y1 = valueToY(m_values[i - 1]);
         int x2 = indexToX(i),     y2 = valueToY(m_values[i]);
         for (int x = (i == 1 ? x1 : x1 + 1); x <= x2; ++x) {
           int y = x2 > x1 ? y1 + (y2 - y1) * (x - x1) / (x2 - x1) : y2;
-          if (y < plot.Y2)
-            cv->drawLine(x, y + 1, x, plot.Y2);
+          if (runX >= 0 && y != runY) {
+            if (runY < plot.Y2)
+              cv->fillRectangle(runX, runY + 1, x - 1, plot.Y2);
+            runX = -1;
+          }
+          if (runX < 0) {
+            runX = x;
+            runY = y;
+          }
         }
       }
+      if (runX >= 0 && runY < plot.Y2)
+        cv->fillRectangle(runX, runY + 1, indexToX(m_count - 1), plot.Y2);
     }
     // curve
     cv->setPenColor(m_graphStyle.lineColor);
-    int px = indexToX(0), py = valueToY(m_values[0]);
+    int py = valueToY(m_values[0]);
+    cv->moveTo(indexToX(0), py);
     for (int i = 1; i < m_count; ++i) {
-      int x = indexToX(i), y = valueToY(m_values[i]);
-      cv->drawLine(px, py, x, y);
-      px = x;
+      int y = valueToY(m_values[i]);
+      // skip the inner vertices of a horizontal run
+      if (i < m_count - 1 && y == py && valueToY(m_values[i + 1]) == y)
+        continue;
+      cv->lineTo(indexToX(i), y);
       py = y;
     }
   }

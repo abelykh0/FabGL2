@@ -1,15 +1,17 @@
 # Synth
 
-**FabGL Synth**: an 8-voice polyphonic synthesizer played with the PS/2 keyboard (like a piano) or with the mouse
-on an on-screen keyboard. Each voice has its own ADSR envelopes and resonant low-pass filter, all computed in
+**FabGL Synth**: an 8-voice polyphonic synthesizer played with the PS/2 keyboard (like a piano), with the mouse
+on an on-screen keyboard or from a MIDI keyboard over Bluetooth LE (BLE-MIDI). Each voice has its own ADSR envelopes and resonant low-pass filter, all computed in
 fixed point inside the sound generator interrupt. An arpeggiator with latch plays the held notes one at a time.
 64 presets with classic synthesizer sounds can be edited and saved.
 
 ## Screen
 
-A dark "hardware synth" panel with a custom 16-color palette:
+A dark "hardware synth" panel with a custom 16-color palette, 640x400 pixels centered in a 640x480 video mode
+(black bands at the top and at the bottom: Bluetooth doesn't leave enough memory for 480 lines):
 
-- **Header**: eight leds show the voices activity (green = playing, amber = releasing)
+- **Header**: the MIDI led is green while a BLE-MIDI device is connected; eight leds show the voices activity
+  (green = playing, amber = releasing)
 - **Oscillator**: the OSC / LFO selector chooses the page.
   - OSC: the selected waveform and one tile for each waveform (Sine, Square, Pulse 25%, Triangle, Sawtooth)
   - LFO (low frequency oscillator, shared by all voices): one tile for each LFO waveform (Triangle, Sine, Square,
@@ -29,8 +31,8 @@ A dark "hardware synth" panel with a custom 16-color palette:
 - **Master volume**: a segmented level bar
 - **Arpeggiator** (see Arpeggiator below): ARP and LATCH switches, MODE and OCT tiles, TEMPO bar, RATE tiles,
   GATE bar
-- **On-screen keyboard**: two octaves plus the final C. Keys pressed from the PS/2 keyboard and from the mouse are
-  highlighted; the letters of the PS/2 keys are drawn on the keys
+- **On-screen keyboard**: two octaves plus the final C. Keys pressed from the PS/2 keyboard, from the mouse and from
+  MIDI are highlighted; the letters of the PS/2 keys are drawn on the keys
 
 All the controls change the sound while you play, and the graphs follow them.
 
@@ -59,6 +61,21 @@ With the mouse, click a key of the on-screen keyboard; drag with the button pres
 (glissando).
 
 When more than 8 notes are requested, the synth reuses a voice that is releasing, otherwise the oldest one.
+
+## MIDI over Bluetooth
+
+The synth is a Bluetooth LE MIDI device named **FabGL Synth**. Any BLE-MIDI central can play it:
+
+- a MIDI keyboard through a BLE-MIDI adapter, like CME WIDI (Master, Jack, Uhost): the adapter finds the synth and
+  connects automatically. If it doesn't, check that the adapter is not paired with a phone or tablet (turn off
+  their Bluetooth) or pair them once with the WIDI app (Group Auto Learn)
+- an iPad, iPhone or Mac with a MIDI app that connects to Bluetooth MIDI devices (on the Mac: Audio MIDI Setup,
+  MIDI Studio, Bluetooth Configuration)
+
+Notes are received on any channel: Note On / Note Off (velocity is ignored), All Notes Off and All Sound Off
+(controllers 123 and 120). MIDI notes play like the PS/2 keys: with the arpeggiator on they are arpeggiated. Notes
+inside the two octaves shown light up the on-screen keys. When the device disconnects the notes it was holding are
+released. One device at a time.
 
 ## Arpeggiator
 
@@ -126,12 +143,18 @@ sounds use the filter resonance instead of noise.
 - A modal dialog (`uiFrame`, `uiStepper`, `uiTextEdit`, `uiButton`) and data stored in NVS with `fabgl::Preferences`
 - A custom palette on `VGA16Controller` (`setPaletteItem()`)
 - Key down / key up handling with virtual keys: the PS/2 keyboard and the mouse press the same piano keys
+- `fabgl::BLEMIDI`: MIDI input over Bluetooth LE (NimBLE). The Bluetooth task wakes the GUI with a `UIEVT_USER`
+  event (`uiApp::postEvent()`): the frame reads the messages and plays them in the GUI task
+- A viewport smaller than the video mode (`setResolution(VGA_640x480_60Hz, 640, 400)`) and the memory settings for
+  Bluetooth with a VGA frame buffer (`BLEMIDI::releaseClassicBTMemory()` before the display, reduced NimBLE pools in
+  `sdkconfig.defaults`, drawing queue of 1024 primitives): about 18 KB of internal RAM stay free
 
 ## Hardware
 
 - VGA output (default pins)
 - Audio output on GPIO25
 - PS/2 keyboard on port 0 and PS/2 mouse on port 1
+- Optional: a BLE-MIDI central (the ESP32 Bluetooth is used, no extra hardware on the board)
 
 ## Build
 
