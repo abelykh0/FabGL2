@@ -38,9 +38,18 @@ the available memory. PSRAM cannot hold the frame buffer, but applications can u
 
 # CPU cores and tasks {#tips_cores}
 
-- Palette-based VGA controllers and fabgl::VGATextController generate the signal with an interrupt handler that
-  runs on the core given by FABGLIB_VIDEO_CPUINTENSIVE_TASKS_CORE (the core not used by WiFi). Keep heavy
-  application work on the other core: the examples run `app_main()` on CPU 1 for this reason.
+FabGL distributes its work on the two cores so that WiFi never delays the video signal:
+
+| Work | Core |
+|---|---|
+| Video interrupt of the palette-based controllers and of fabgl::VGATextController | FABGLIB_VIDEO_CPUINTENSIVE_TASKS_CORE: the core not used by WiFi (core 1) |
+| Execution of the drawing primitives (palette-based controllers), sound interrupt | CoreUsage::quietCore() (core 0) |
+| WiFi, and the lwIP TCP/IP task when `CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y` | core 0 |
+
+- The examples run `app_main()` on CPU 1 (`CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y`): it shares that core with the video
+  interrupt, which preempts it, and stays away from WiFi, the network stack, the drawing task and the sound interrupt
+  on core 0. Long operations that would slow the user interface (downloads, TLS handshakes, SD card writes) go in a
+  separate task on CoreUsage::quietCore().
 - Long-running loops that never block can trigger the task watchdog: insert a `vTaskDelay()` or disable the idle
   task check on the busy core (`CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n`, as in the examples).
 - Drawing, GUI and terminal calls should come from one task (see @ref canvas_queue). Use uiApp::postEvent() to

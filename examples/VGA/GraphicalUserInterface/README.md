@@ -20,6 +20,13 @@ directly, and the free memory on the right.
 | **Create Frame** | Creates a new window at a random position (move, resize, minimize, maximize and close it) |
 | **Destroy Frame** | Destroys the last created window |
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Desktop with the wallpaper and the taskbar: Start menu, window buttons and free memory](screenshots/graphicaluserinterface_1.webp)<br>Desktop with the wallpaper and the taskbar: Start menu, window buttons and free memory | ![Controls window: buttons, text edit, list box, combo boxes, check box, radio buttons and sliders](screenshots/graphicaluserinterface_2.webp)<br>Controls window: buttons, text edit, list box, combo boxes, check box, radio buttons and sliders |
+| ![New Controls window: tile selector, graph, knobs, toggle switches, stepper, led and level bars, progress bar and piano keyboard](screenshots/graphicaluserinterface_3.webp)<br>New Controls window: tile selector, graph, knobs, toggle switches, stepper, led and level bars, progress bar and piano keyboard | ![Paint Box and Clock windows](screenshots/graphicaluserinterface_4.webp)<br>Paint Box and Clock windows |
+
 ## Controls
 
 - **Mouse**: click, drag window title bars to move them, drag window borders to resize, use the buttons in the

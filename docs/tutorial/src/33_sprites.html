@@ -1,0 +1,259 @@
+<section class="chapter">
+<h1>Sprites and games</h1>
+
+<p class="lead">Sprites are images that move over the background without destroying it. Combined with a scene that
+updates the game at a fixed rate and detects collisions at pixel level, they are all you need to write an arcade game.
+This chapter explains the pieces and then builds a complete game, step by step.</p>
+
+<h2>Sprites</h2>
+
+<p>A <code>Sprite</code> holds one or more bitmaps (its animation frames) and shows one of them at its position. The
+display controller draws the sprites over the picture: it saves the background under each sprite and restores it when
+the sprite moves, so you never need to redraw the background.</p>
+
+<pre class="cpp">
+Sprite sprites[2];
+
+sprites[0].addBitmap(&heart)->moveTo(10, 10);
+sprites[0].visible = true;
+
+sprites[1].addBitmap(&walk1)->addBitmap(&walk2);       // two animation frames
+sprites[1].moveTo(50, 10);
+sprites[1].visible = true;
+
+DisplayController.setSprites(sprites, 2);
+
+while (true) {
+  sprites[0].moveBy(1, 0);
+  sprites[1].nextFrame();
+  DisplayController.refreshSprites();                   // apply all the changes
+  vTaskDelay(pdMS_TO_TICKS(20));
+}
+</pre>
+
+<p>Rules to remember:</p>
+<ul>
+  <li>After changing position, frame or visibility, call <code>refreshSprites()</code> once for all the sprites.</li>
+  <li>The array passed to <code>setSprites()</code> must stay valid. To attach game data to sprites, derive a class from
+    <code>Sprite</code> and pass an array of it: <code>setSprites()</code> handles the element size.</li>
+  <li>There is no fixed limit on the number of sprites, but each one costs time at every frame: many or large sprites
+    lower the frame rate.</li>
+  <li>With double buffering, call <code>refreshSprites()</code> before <code>swapBuffers()</code>.</li>
+  <li>Sprites can be partially or completely outside the screen: they are clipped.</li>
+</ul>
+
+<h2>The game loop: Scene</h2>
+
+<p><code>Scene</code> runs a task that calls your <code>update()</code> method at a fixed period and owns a
+<code>CollisionDetector</code>. Derive from it and implement three methods:</p>
+
+<table>
+<thead><tr><th style="width:32%">Method</th><th>Called</th></tr></thead>
+<tbody>
+<tr><td><code>init()</code></td><td>once, when the scene starts: create the sprites, draw the background</td></tr>
+<tr><td><code>update(int updateCount)</code></td><td>every period (for example 20 ms = 50 times per second): read the input, move things, check collisions</td></tr>
+<tr><td><code>collisionDetected(a, b, point)</code></td><td>for each collision found by <code>updateSpriteAndDetectCollisions(a)</code></td></tr>
+</tbody>
+</table>
+
+<p>The collision detector knows the sprites added with <code>addSprite()</code>. After moving a sprite, tell the
+detector with <code>updateSprite()</code> (no check) or <code>updateSpriteAndDetectCollisions()</code> (check against
+all the others). Collisions are detected on the real shape of the bitmaps, not on their rectangles: two round rocks
+whose corners overlap do not collide.</p>
+
+<h2>A complete game: Rock Rain</h2>
+
+<p>Rocks fall from the sky; move the ship with the arrow keys and shoot them with the space bar before they hit you.
+The game uses <code>VGAController</code> at 320x200 with 64 colors, three bitmaps, ten sprites, the keyboard and the
+sound generator.</p>
+
+<h3>Step 1: the bitmaps</h3>
+
+<p>Mask bitmaps (1 bit per pixel) are enough for single color shapes. Each row takes a whole number of bytes: a
+16 pixel wide ship uses two bytes per row.</p>
+
+<pre class="cpp">
+static const uint8_t shipData[] = {
+  0x01, 0x80,  0x03, 0xC0,  0x03, 0xC0,  0x07, 0xE0,
+  0x0F, 0xF0,  0x1F, 0xF8,  0x3F, 0xFC,  0x66, 0x66,
+};
+static const uint8_t rockData[]   = { 0x3C, 0x7E, 0xFF, 0xFB, 0xFF, 0xDF, 0x7E, 0x3C };
+static const uint8_t bulletData[] = { 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0 };
+
+Bitmap shipBitmap(16, 8, shipData, PixelFormat::Mask, RGB888(0, 255, 255));
+Bitmap rockBitmap(8, 8, rockData, PixelFormat::Mask, RGB888(255, 170, 0));
+Bitmap bulletBitmap(2, 6, bulletData, PixelFormat::Mask, RGB888(255, 255, 0));
+</pre>
+
+<h3>Step 2: the scene and its sprites</h3>
+
+<p>Sprite 0 is the ship, sprite 1 the bullet, the others are rocks. <code>init()</code> attaches the bitmaps, places
+the sprites, adds them to the collision detector and gives the array to the display controller.</p>
+
+<pre class="cpp">
+constexpr int ROCKS   = 8;
+constexpr int SPRITES = 2 + ROCKS;
+
+class RockRain : public Scene {
+
+  Sprite   sprites[SPRITES];
+  Sprite * ship   = &sprites[0];
+  Sprite * bullet = &sprites[1];
+  int      score  = 0;
+  int      lives  = 3;
+  Canvas   cv { &DisplayController };
+
+public:
+
+  RockRain()
+    : Scene(SPRITES, 20, DisplayController.getViewPortWidth(), DisplayController.getViewPortHeight())
+  {
+  }
+
+  void init() override
+  {
+    cv.setBrushColor(Color::Black);
+    cv.clear();
+    cv.selectFont(&fabgl::FONT_8x8);
+
+    ship->addBitmap(&shipBitmap)->moveTo(getWidth() / 2 - 8, getHeight() - 12);
+    ship->visible = true;
+    bullet->addBitmap(&bulletBitmap);
+    bullet->visible = false;
+    for (int i = 2; i < SPRITES; ++i) {
+      sprites[i].addBitmap(&rockBitmap);
+      sprites[i].visible = true;
+      placeRock(&sprites[i]);
+    }
+    for (auto & sprite : sprites)
+      addSprite(&sprite);
+    DisplayController.setSprites(sprites, SPRITES);
+    drawStatus();
+  }
+</pre>
+
+<h3>Step 3: the update</h3>
+
+<p>Fifty times per second: read the keys with <code>isVKDown()</code> (it tells whether a key is held, exactly what a
+game needs), move the ship and the bullet, let the rocks fall, then check the collisions of the ship and of the
+bullet.</p>
+
+<pre class="cpp">
+  void update(int updateCount) override
+  {
+    auto keyboard = PS2Controller.keyboard();
+
+    if (keyboard->isVKDown(fabgl::VK_LEFT) && ship->x > 0)
+      ship->moveBy(-3, 0);
+    if (keyboard->isVKDown(fabgl::VK_RIGHT) && ship->x < getWidth() - 16)
+      ship->moveBy(3, 0);
+
+    if (keyboard->isVKDown(fabgl::VK_SPACE) && !bullet->visible) {
+      bullet->moveTo(ship->x + 7, ship->y - 6);
+      bullet->visible = true;
+      soundGenerator.playSound(SquareWaveformGenerator(), 1200, 40, 40);
+    }
+    if (bullet->visible) {
+      bullet->moveBy(0, -6);
+      if (bullet->y < 0)
+        bullet->visible = false;
+    }
+
+    int speed = 1 + score / 20;                 // faster and faster
+    for (int i = 2; i < SPRITES; ++i) {
+      sprites[i].moveBy(0, speed + (i & 1));
+      if (sprites[i].y > getHeight())
+        placeRock(&sprites[i]);
+      updateSprite(&sprites[i]);
+    }
+
+    updateSpriteAndDetectCollisions(ship);
+    if (bullet->visible)
+      updateSpriteAndDetectCollisions(bullet);
+
+    DisplayController.refreshSprites();
+  }
+</pre>
+
+<h3>Step 4: collisions, status and sounds</h3>
+
+<pre class="cpp">
+  void collisionDetected(Sprite * spriteA, Sprite * spriteB, Point collisionPoint) override
+  {
+    if (spriteA == bullet) {                                  // the bullet hit a rock
+      bullet->visible = false;
+      placeRock(spriteB);
+      ++score;
+      soundGenerator.playSound(NoiseWaveformGenerator(), 400, 120, 70);
+    } else if (spriteA == ship && spriteB != bullet) {        // a rock hit the ship
+      placeRock(spriteB);
+      if (--lives == 0) {
+        score = 0;
+        lives = 3;
+      }
+      soundGenerator.playSound(NoiseWaveformGenerator(), 100, 400, 100);
+    }
+    drawStatus();
+  }
+
+  void placeRock(Sprite * rock)
+  {
+    rock->moveTo(rand() % (getWidth() - 8), -8 - rand() % 200);    // above the screen
+  }
+
+  void drawStatus()
+  {
+    cv.setPenColor(Color::BrightWhite);
+    cv.setBrushColor(Color::Black);
+    cv.setGlyphOptions(GlyphOptions().FillBackground(true));
+    cv.drawTextFmt(4, 4, "SCORE %4d   LIVES %d", score, lives);
+  }
+};
+</pre>
+
+<h3>Step 5: starting the game</h3>
+
+<pre class="cpp">
+fabgl::VGAController DisplayController;
+fabgl::PS2Controller PS2Controller;
+SoundGenerator       soundGenerator;
+
+extern "C" void app_main()
+{
+  PS2Controller.begin(PS2Preset::KeyboardPort0);
+
+  DisplayController.begin();
+  DisplayController.setResolution(VGA_320x200_75Hz);
+
+  RockRain game;
+  game.start();          // runs the scene: this task stays suspended until game.stop()
+}
+</pre>
+
+<p>Put the pieces in one file in this order: the global objects, the bitmaps, the scene, <code>app_main()</code>.
+The result is a playable game in about 150 lines.</p>
+
+<h3>Where to go from here</h3>
+
+<ul>
+  <li>Animate the rocks with two or three frames (<code>addBitmap()</code> several times, <code>nextFrame()</code> every
+    few updates) and add an explosion animation, as CollisionDetection does.</li>
+  <li>Draw a background (stars, a skyline) in <code>init()</code>: the sprites move over it without damaging it.</li>
+  <li>Replace the synthesized sounds with samples converted by <code>tools/wav2header</code> and played with
+    <code>playSamples()</code>, like SpaceInvaders.</li>
+  <li>Use the mouse or a joystick on the GPIOs, like ClassicRacer.</li>
+</ul>
+
+<h2>The mouse pointer</h2>
+
+<p>The mouse pointer is a sprite managed by the display controller. Choose a shape and let the mouse move it
+(Chapter 17 shows the input side):</p>
+
+<pre class="cpp">
+DisplayController.setMouseCursor(CursorName::CursorPointerShadowed);
+</pre>
+
+<p>Other predefined shapes include simpler pointers, a pen, crosses, arrows, move and resize arrows and a text input
+cursor (<code>CursorName</code>); a custom <code>Cursor</code> combines a bitmap with its hot spot.</p>
+
+</section>

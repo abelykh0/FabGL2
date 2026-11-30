@@ -1,0 +1,310 @@
+<section class="chapter">
+<h1>Sound and music</h1>
+
+<p class="lead">The sound engine of FabGL2 goes from a one-line beep to a polyphonic synthesizer and a drum machine.
+All of them are built on the same foundation: a sound generator that mixes channels inside an interrupt. This chapter
+climbs the ladder step by step, and shows how to write your own sound generator.</p>
+
+<h2>The sound generator</h2>
+
+<p><code>SoundGenerator</code> produces a mono signal on GPIO 25 through the internal 8-bit DAC (or with sigma-delta
+modulation on another GPIO). Only one can exist. Its constructor parameters are the sample rate, the GPIO and the
+method:</p>
+
+<pre class="cpp">
+SoundGenerator soundGenerator;                                      // 16384 Hz, automatic GPIO and method
+SoundGenerator soundGenerator(22050, GPIO_NUM_25, SoundGenMethod::DAC);   // explicit
+</pre>
+
+<p>By default the DAC on GPIO 25 is used with VGA; with composite video (which needs the DAC) sigma-delta on GPIO 23.
+<code>setVolume()</code> sets the master volume (0-127).</p>
+
+<h2>One-shot sounds</h2>
+
+<p><code>playSound()</code> creates a temporary channel, plays it for the given time and destroys it. It returns
+immediately, so sounds overlap freely:</p>
+
+<pre class="cpp">
+soundGenerator.playSound(SineWaveformGenerator(), 440, 500);          // 440 Hz for 500 ms
+soundGenerator.playSound(SquareWaveformGenerator(), 880, 100, 60);    // volume 60 of 127
+soundGenerator.playSound(NoiseWaveformGenerator(), 200, 300);         // an explosion
+</pre>
+
+<p>Sampled sounds (8-bit signed, at the sample rate of the generator) are played with <code>playSamples()</code>.
+<code>tools/wav2header</code> converts a WAV file to a C array (named <code>waveform</code>: rename it), resampling
+it to the given rate:</p>
+
+<pre class="sh">
+python3 tools/wav2header/wav2header.py explosion.wav 16384 > explosion.h
+</pre>
+
+<pre class="cpp">
+#include "explosion.h"                         // const int8_t explosion[] = { ... }
+
+soundGenerator.playSamples(explosion, sizeof(explosion), 100);       // volume 100
+</pre>
+
+<h2>Channels you control</h2>
+
+<p>For music and continuous sounds, attach your own <b>waveform generators</b> and change their parameters while they
+play. The available generators are <code>SineWaveformGenerator</code>, <code>SquareWaveformGenerator</code> (with
+duty cycle), <code>TriangleWaveformGenerator</code>, <code>SawtoothWaveformGenerator</code>,
+<code>NoiseWaveformGenerator</code>, <code>VICNoiseGenerator</code> and <code>SamplesGenerator</code>.</p>
+
+<pre class="cpp">
+SquareWaveformGenerator lead;
+TriangleWaveformGenerator bass;
+
+soundGenerator.attach(&lead);                  // attach first: it gives the channel its sample rate
+soundGenerator.attach(&bass);
+lead.setVolume(60);
+bass.setVolume(100);
+lead.enable(true);                             // channels start disabled
+bass.enable(true);
+soundGenerator.play(true);                     // start the output
+
+// a melody: frequency (Hz, 0 = rest) and duration (ms)
+static const int melody[][2] = { { 523, 200 }, { 587, 200 }, { 659, 200 }, { 698, 200 },
+                                 { 784, 400 }, { 0, 100 }, { 784, 400 } };
+bass.setFrequency(131);
+for (auto & note : melody) {
+  lead.setFrequency(note[0]);
+  vTaskDelay(pdMS_TO_TICKS(note[1]));
+}
+soundGenerator.play(false);
+</pre>
+
+<p>This is how the Songs and SoundChipSimulator examples work: a task changes frequencies and volumes over time, the
+interrupt does the rest.</p>
+
+<h2>Writing your own generator</h2>
+
+<p>A waveform generator is a class derived from <code>WaveformGenerator</code> with two methods:
+<code>setFrequency()</code>, called by the application, and <code>getSample()</code>, called by the sound interrupt
+for every sample, which returns a value from -128 to 127. Because <code>getSample()</code> runs in an interrupt,
+<b>it must be fast and must not use floating point</b>: the ESP32 cannot use the FPU inside interrupt handlers. Use
+integer and fixed point arithmetic, and do the expensive calculations in <code>setFrequency()</code>.</p>
+
+<p>This generator mixes a square wave with a sawtooth one octave above, slightly detuned: a simple organ-like
+timbre.</p>
+
+<pre class="cpp">
+class OrganGenerator : public WaveformGenerator {
+
+  uint32_t m_phase1 = 0, m_phase2 = 0;
+  uint32_t m_inc1   = 0, m_inc2   = 0;
+
+public:
+
+  void setFrequency(int value) override
+  {
+    // 32 bit phase accumulators: increment = frequency * 2^32 / sample rate (computed here, not in the ISR)
+    m_inc1 = (uint32_t) (((uint64_t) value << 32) / sampleRate());
+    m_inc2 = m_inc1 * 2 + m_inc1 / 200;          // one octave up, slightly detuned
+  }
+
+  int getSample() override
+  {
+    m_phase1 += m_inc1;                          // wraps around by itself
+    m_phase2 += m_inc2;
+    int square = (m_phase1 >> 31) ? 64 : -64;
+    int saw    = (int) (m_phase2 >> 24) - 128;  // -128..127
+    int sample = (square + saw / 2) * volume() / 127;
+    decDuration();                               // supports playSound() durations
+    return sample;
+  }
+};
+
+// usage: like the built-in generators
+OrganGenerator organ;
+soundGenerator.attach(&organ);
+organ.setFrequency(262);
+organ.enable(true);
+soundGenerator.play(true);
+</pre>
+
+<p>Attach the generator before calling <code>setFrequency()</code>: the sample rate is assigned when the channel is
+attached. The interrupt runs on core 0, together with the drawing of the palette-based display controllers: a slow
+generator makes the user interface slower. Measure, keep the per-sample work small, and compute blocks of samples
+when you can, as the synthesizer does.</p>
+
+<h2>Better sound from an 8-bit DAC: oversampling</h2>
+
+<p>The DAC has only 256 levels. Loud sounds are fine, but the tail of a quiet or decaying sound uses only a few of
+them, and the rounding error becomes a buzz at the pitch of the note. <code>setOversampling()</code> runs the DAC
+16 times faster than the sample rate, mixes the channels with 16 bit resolution, interpolates, and converts to 8 bits
+with a noise shaper that moves the rounding error above the audible band: the audible error drops by about 50 dB.</p>
+
+<pre class="cpp">
+SoundGenerator soundGenerator(22050, GPIO_NUM_25, SoundGenMethod::DAC);
+soundGenerator.setOversampling(16);          // before the first play()
+</pre>
+
+<p>It works in DAC mode and costs some CPU time in the interrupt and some DMA memory. Generators that override
+<code>getSample16()</code> (the synthesizer, the drum machine) take full advantage of it; the others are interpolated
+from their 8-bit samples.</p>
+
+<h2>A polyphonic synthesizer</h2>
+
+<p><code>PolySynth</code> plays up to 8 notes at a time. Each voice is an oscillator, a resonant four-pole low-pass
+filter and an ADSR envelope; a second envelope moves the filter cutoff, an LFO adds wah and tremolo, an arpeggiator can
+play the held notes one at a time. This program turns the PS/2 keyboard into a synthesizer:</p>
+
+<pre class="cpp long">
+#include "fabgl.h"
+
+fabgl::PS2Controller PS2Controller;
+SoundGenerator       soundGenerator(16384, GPIO_NUM_25, SoundGenMethod::DAC);
+PolySynth            synth;
+
+// the keyboard as a piano: A W S E D F T G Y H U J K = C4 ... C5
+static const fabgl::VirtualKey pianoKeys[] = {
+  fabgl::VK_a, fabgl::VK_w, fabgl::VK_s, fabgl::VK_e, fabgl::VK_d, fabgl::VK_f, fabgl::VK_t,
+  fabgl::VK_g, fabgl::VK_y, fabgl::VK_h, fabgl::VK_u, fabgl::VK_j, fabgl::VK_k,
+};
+
+extern "C" void app_main()
+{
+  PS2Controller.begin(PS2Preset::KeyboardPort0);
+
+  soundGenerator.setOversampling(16);
+  synth.begin(&soundGenerator);                 // attaches the synthesizer and starts the output
+
+  synth.setWaveform(SynthWaveform::Sawtooth);
+  synth.envelope().setAttack(10);               // ms
+  synth.envelope().setDecay(300);               // ms
+  synth.envelope().setSustain(60);              // percent
+  synth.envelope().setRelease(400);             // ms
+  synth.filter().setCutoff(1200);               // Hz
+  synth.filter().setResonance(0.6f);            // 0..1
+  synth.filterEnvelope().setDecay(500);         // the filter opens and closes at every note
+  synth.filterEnvelope().setSustain(20);
+  synth.filter().setEnvelopeAmount(40);         // percent of the cutoff range
+
+  auto keyboard = PS2Controller.keyboard();
+  while (true) {
+    VirtualKeyItem item;
+    if (!keyboard->getNextVirtualKey(&item))
+      continue;
+    for (int i = 0; i < 13; ++i)
+      if (item.vk == pianoKeys[i]) {
+        int note = 60 + i;                      // MIDI note: 60 = C4
+        if (item.down)
+          synth.noteOn(note);
+        else
+          synth.noteOff(note);
+      }
+  }
+}
+</pre>
+
+<p>Keyboard autorepeat sends repeated "down" events while a key is held: <code>noteOn()</code> of a note that is
+already playing is harmless, but you can ignore repeats by remembering the keys that are down. To arpeggiate the held
+notes, add:</p>
+
+<pre class="cpp">
+auto & arp = synth.arpeggiator();
+arp.setMode(ArpMode::UpDown);
+arp.setOctaves(2);
+arp.setTempo(120);                              // BPM
+arp.setDivision(ArpDivision::Sixteenth);
+arp.setEnabled(true);
+</pre>
+
+<p>Envelopes, filter, LFO and arpeggiator can be changed while notes are playing: connect them to knobs and you have
+the Synth example. The filter also offers helper functions for user interfaces: <code>responseDB()</code> computes the
+frequency response for a graph, <code>cutoffFromPosition()</code> maps a 0-100 knob to a logarithmic cutoff.</p>
+
+<h2>A drum machine</h2>
+
+<p><code>DrumMachine</code> plays 16 instruments from 16-bit samples with a step sequencer that runs inside the sound
+interrupt, so the timing is exact whatever the application does. Patterns can be written as text. This program
+synthesizes three sounds at startup (no sample files needed) and plays a beat:</p>
+
+<pre class="cpp long">
+#include "fabgl.h"
+#include <math.h>
+
+constexpr int RATE = 22050;
+
+SoundGenerator soundGenerator(RATE, GPIO_NUM_25, SoundGenMethod::DAC);
+DrumMachine    drums;
+DrumPattern    pattern;
+
+static int16_t kickData[RATE / 2], snareData[RATE / 5], hatData[RATE / 20];
+
+void makeSounds()                                // runs once, in a normal task: floats are fine here
+{
+  float phase = 0;
+  for (int i = 0; i < RATE / 2; ++i) {           // kick: a sine with a falling pitch
+    float t = (float) i / RATE;
+    phase += 2 * M_PI * (50 + 120 * expf(-t * 30)) / RATE;
+    kickData[i] = 30000 * expf(-t * 8) * sinf(phase);
+  }
+  for (int i = 0; i < RATE / 5; ++i) {           // snare: noise plus a tone
+    float t = (float) i / RATE;
+    snareData[i] = ((rand() % 24000 - 12000) + 8000 * sinf(2 * M_PI * 190 * t)) * expf(-t * 25);
+  }
+  for (int i = 0; i < RATE / 20; ++i)            // closed hi-hat: a short noise burst
+    hatData[i] = (rand() % 20000 - 10000) * expf(-(float) i / RATE * 90);
+}
+
+extern "C" void app_main()
+{
+  makeSounds();
+  static DrumSample kick(kickData, RATE / 2, RATE);
+  static DrumSample snare(snareData, RATE / 5, RATE);
+  static DrumSample hat(hatData, RATE / 20, RATE);
+
+  soundGenerator.setOversampling(16);
+  drums.begin(&soundGenerator);
+  drums.setSample(0, &kick);                     // instrument 0: bass drum
+  drums.setSample(1, &snare);                    // instrument 1: snare
+  drums.setSample(4, &hat);                      // instrument 4: closed hi-hat
+
+  //               1...2...3...4...                '.' none, '-' soft, 'x' normal, 'X' accent
+  pattern.setRow(0, "X.....x.X.x.....");
+  pattern.setRow(1, "....X.......X...");
+  pattern.setRow(4, "x-x-x-x-x-x-x-xX");
+  pattern.tempo = 100;
+  pattern.swing = 56;                            // 50 = straight
+  drums.setPattern(&pattern);
+  drums.play();
+}
+</pre>
+
+<p>From here: <code>trigger()</code> plays an instrument immediately (pads), <code>recordHit()</code> records it at the
+nearest step, <code>queuePattern()</code> chains patterns, <code>setSong()</code> plays a list of patterns,
+<code>setTune()</code>, <code>setDecay()</code> and <code>setLevel()</code> shape each instrument, and
+<code>DrumSample::loadWAV()</code> loads any WAV file (8 to 32 bits, mono or stereo, any sample rate) from the SD card.</p>
+
+<h2>MIDI over Bluetooth</h2>
+
+<p><code>BLEMIDI</code> turns the ESP32 into a Bluetooth LE MIDI device. A BLE-MIDI central (a MIDI keyboard through an
+adapter such as CME WIDI, an iPad, a Mac) connects to it and sends MIDI messages, which the application reads from a
+queue:</p>
+
+<pre class="cpp">
+fabgl::BLEMIDI midi;
+
+// in app_main(), first thing: give back the memory of Bluetooth Classic
+fabgl::BLEMIDI::releaseClassicBTMemory();
+// ... display, synthesizer ...
+midi.begin("FabGL Synth");                       // the name the central sees
+
+fabgl::MIDIMessage msg;
+while (midi.getMessage(&msg)) {
+  int type = msg.status & 0xF0;
+  if (type == 0x90 && msg.data2 > 0)             // Note On
+    synth.noteOn(msg.data1);
+  else if (type == 0x80 || type == 0x90)         // Note Off (or Note On with velocity 0)
+    synth.noteOff(msg.data1);
+}
+</pre>
+
+<p>The NimBLE Bluetooth host must be enabled in <code>sdkconfig.defaults</code> (copy the block of the Synth example).
+Bluetooth takes a lot of internal RAM: with a VGA frame buffer, plan the memory carefully (Chapter 24). The
+<code>onMessages</code> delegate is called when new messages arrive: use it to wake up the task that reads them, or to
+post an event to the GUI.</p>
+
+</section>

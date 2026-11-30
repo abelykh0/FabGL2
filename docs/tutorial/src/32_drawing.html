@@ -1,0 +1,233 @@
+<section class="chapter">
+<h1>Drawing</h1>
+
+<p class="lead"><code>Canvas</code> is the drawing interface of FabGL2. It draws shapes, text and images on any
+bitmapped display controller, flicker free. This chapter covers everything it can do and ends by building a small
+animated dashboard.</p>
+
+<h2>The canvas and the queue</h2>
+
+<p>Create a canvas for the display controller wherever you need to draw: it is a lightweight object.</p>
+
+<pre class="cpp">
+Canvas cv(&DisplayController);
+</pre>
+
+<p>Remember how drawing works (Chapter 6): each call queues a primitive that is executed in the background, mostly
+during the vertical retrace. Three methods control the queue:</p>
+
+<ul>
+  <li><code>waitCompletion()</code> waits until all the queued primitives have been executed: use it before reading
+    pixels with <code>getPixel()</code> or before measuring drawing time.</li>
+  <li><code>beginUpdate()</code> / <code>endUpdate()</code> suspend the background execution, so that a group of
+    primitives appears at once. Keep the group small: while execution is suspended, a full queue blocks the caller.</li>
+  <li><code>reset()</code> restores the default pen, brush, font, origin, clipping and options.</li>
+</ul>
+
+<h2>Coordinates and colors</h2>
+
+<p>The origin is the top-left corner. <code>getWidth()</code> and <code>getHeight()</code> return the size of the
+drawable area. Rectangles are given by two corners, both included. Two colors are current:</p>
+
+<ul>
+  <li>the <b>pen</b> (<code>setPenColor()</code>): lines, outlines, pixels, text;</li>
+  <li>the <b>brush</b> (<code>setBrushColor()</code>): filled shapes, <code>clear()</code> and the text background.</li>
+</ul>
+
+<p><code>setOrigin(x, y)</code> translates all the following coordinates, <code>setClippingRect()</code> limits
+drawing to a rectangle: together they let you write a drawing function that works in its own local coordinates,
+as the GUI does for each window.</p>
+
+<h2>Shapes</h2>
+
+<pre class="cpp long">
+cv.setBrushColor(Color::Black);
+cv.clear();
+
+// lines: width and end style
+cv.setPenColor(Color::BrightWhite);
+cv.drawLine(10, 10, 200, 10);
+cv.setPenWidth(5);
+cv.setLineEnds(LineEnds::Circle);
+cv.drawLine(10, 30, 200, 60);
+cv.setPenWidth(1);
+
+// polyline with moveTo / lineTo
+cv.moveTo(220, 10);
+cv.lineTo(260, 60);
+cv.lineTo(300, 10);
+
+// rectangles: outline with the pen, filled with the brush
+cv.setPenColor(Color::BrightYellow);
+cv.drawRectangle(10, 80, 110, 140);
+cv.setBrushColor(Color::Blue);
+cv.fillRectangle(130, 80, 230, 140);
+
+// ellipses: center and size
+cv.setPenColor(Color::BrightGreen);
+cv.drawEllipse(300, 110, 100, 60);
+cv.setBrushColor(Color::Red);
+cv.fillEllipse(420, 110, 60, 60);
+
+// polygons
+Point triangle[] = { { 500, 140 }, { 560, 80 }, { 620, 140 } };
+cv.setBrushColor(Color::Magenta);
+cv.fillPath(triangle, 3);
+cv.drawPath(triangle, 3);
+</pre>
+
+<p><code>setPixel()</code> draws a single point; <code>invertRectangle()</code> and <code>swapRectangle()</code> invert or
+swap colors in an area (useful for selections and cursors). Paint options change how primitives are drawn:
+<code>PaintOptions().swapFGBG</code> swaps pen and brush, <code>NOT</code> inverts the destination (lines and
+rectangle outlines only), a cheap way to draw a rubber band that is erased by drawing it again.</p>
+
+<h2>Text and fonts</h2>
+
+<p>FabGL2 embeds about forty bitmap fonts: fixed width (<code>FONT_8x8</code>, <code>FONT_8x14</code>,
+<code>FONT_8x16</code>, <code>FONT_10x20</code>, decorative ones like <code>FONT_COMPUTER_8x14</code> or
+<code>FONT_SLANT_8x14</code>) and variable width (<code>FONT_std_12</code> to <code>FONT_std_24</code>, used by the GUI).</p>
+
+<pre class="cpp">
+cv.selectFont(&fabgl::FONT_std_16);
+cv.setPenColor(Color::BrightWhite);
+cv.drawText(10, 10, "Variable width text");
+
+// formatted text, like printf
+cv.drawTextFmt(10, 30, "Temperature: %d.%d C", t / 10, t % 10);
+
+// centered: measure the text first
+char const * title = "CENTERED";
+cv.drawText((cv.getWidth() - cv.textExtent(title)) / 2, 60, title);
+
+// cut with "..." when longer than the available room
+cv.drawTextWithEllipsis(&fabgl::FONT_std_12, 10, 90, longFileName, 200);
+
+// a font that fits 80 columns and 25 rows on this screen
+cv.selectFont(fabgl::getPresetFontInfo(cv.getWidth(), cv.getHeight(), 80, 25));
+</pre>
+
+<p>By default only the pixels of the glyphs are drawn, over the existing background. Glyph options add a background,
+styles and effects:</p>
+
+<pre class="cpp">
+cv.setBrushColor(Color::Blue);
+cv.setGlyphOptions(GlyphOptions().FillBackground(true).Bold(true).Underline(true));
+cv.drawText(10, 120, "Bold, underlined, on a blue background");
+cv.resetGlyphOptions();
+</pre>
+
+<p>To use your own fonts, <code>tools/fonttool</code> converts Windows <code>.fnt</code> fonts and TrueType fonts to
+C headers in the same format.</p>
+
+<h2>Bitmaps</h2>
+
+<p>A <code>Bitmap</code> wraps image data in one of three formats:</p>
+
+<table>
+<thead><tr><th>Format</th><th>Size per pixel</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>PixelFormat::Mask</code></td><td>1 bit</td><td>Single color shapes and icons; 0 is transparent, 1 takes the color given to the bitmap</td></tr>
+<tr><td><code>PixelFormat::RGBA2222</code></td><td>1 byte</td><td>64 colors with 4 levels of transparency: the native format of the VGA output</td></tr>
+<tr><td><code>PixelFormat::RGBA8888</code></td><td>4 bytes</td><td>True color images, converted to the display colors when drawn</td></tr>
+</tbody>
+</table>
+
+<pre class="cpp">
+// an 8x8 heart: one byte per row, 1 bit per pixel
+static const uint8_t heartData[] = { 0x00, 0x66, 0xFF, 0xFF, 0x7E, 0x3C, 0x18, 0x00 };
+Bitmap heart(8, 8, heartData, PixelFormat::Mask, RGB888(255, 0, 0));
+
+cv.drawBitmap(100, 50, &heart);
+</pre>
+
+<p>Images are converted to C arrays with <code>tools/img2bitmap/img2bitmap.py</code>, which reads PNG, JPEG and other
+formats and can resize, dither and choose the transparent color:</p>
+
+<pre class="sh">
+python3 tools/img2bitmap/img2bitmap.py logo.png -s 64 64 -f0 > logo.h       # RGBA2222, 64x64
+</pre>
+
+<p>Bitmap data is not copied (unless you pass <code>copy = true</code>): keep the array alive while the bitmap is in use.
+Constant arrays stay in flash and cost no RAM.</p>
+
+<h2>Scrolling and copying</h2>
+
+<p><code>setScrollingRegion()</code> and <code>scroll(dx, dy)</code> move the content of an area; the uncovered part is
+filled with the brush color. Vertical scrolling is very fast because the library only exchanges line pointers;
+horizontal scrolling moves pixels. <code>copyRect()</code> copies an area to another position.</p>
+
+<h2>Worked example: an animated dashboard</h2>
+
+<p>A typical embedded display: a title, three bar gauges and a scrolling chart, updated ten times per second. Only
+the parts that change are redrawn.</p>
+
+<pre class="cpp long">
+#include "fabgl.h"
+
+fabgl::VGA16Controller DisplayController;
+
+// draws a horizontal gauge with its label and value
+void drawGauge(Canvas & cv, int y, char const * label, int value, Color color)
+{
+  constexpr int X = 140, W = 300, H = 22;
+  cv.setPenColor(Color::White);
+  cv.setBrushColor(Color::Black);
+  cv.setGlyphOptions(GlyphOptions().FillBackground(true));
+  cv.drawText(20, y + 4, label);
+  cv.drawTextFmt(X + W + 16, y + 4, "%3d%%", value);
+  cv.resetGlyphOptions();
+  int filled = W * value / 100;
+  cv.setBrushColor(color);
+  cv.fillRectangle(X, y, X + filled, y + H);
+  cv.setBrushColor(Color::BrightBlack);
+  cv.fillRectangle(X + filled + 1, y, X + W, y + H);
+}
+
+extern "C" void app_main()
+{
+  DisplayController.begin();
+  DisplayController.setResolution(VGA_640x480_60Hz);
+
+  Canvas cv(&DisplayController);
+  cv.setBrushColor(Color::Black);
+  cv.clear();
+  cv.selectFont(&fabgl::FONT_std_24);
+  cv.setPenColor(Color::BrightCyan);
+  cv.drawText(20, 16, "Plant monitor");
+  cv.selectFont(&fabgl::FONT_8x16);
+
+  // chart frame
+  constexpr int CX1 = 20, CY1 = 220, CX2 = 619, CY2 = 459;
+  cv.setPenColor(Color::White);
+  cv.drawRectangle(CX1 - 1, CY1 - 1, CX2 + 1, CY2 + 1);
+  cv.setScrollingRegion(CX1, CY1, CX2, CY2);
+
+  int t = 0, previousY = (CY1 + CY2) / 2;
+  while (true) {
+    int temperature = 50 + 40 * sinf(t * 0.05f);
+    int pressure    = 50 + 30 * cosf(t * 0.03f);
+    int level       = (t / 2) % 101;
+
+    drawGauge(cv, 70,  "Temperature", temperature, Color::BrightRed);
+    drawGauge(cv, 110, "Pressure",    pressure,    Color::BrightYellow);
+    drawGauge(cv, 150, "Level",       level,       Color::BrightGreen);
+
+    // chart: scroll left by 2 pixels and draw the new segment at the right edge
+    cv.setBrushColor(Color::Black);
+    cv.scroll(-2, 0);
+    int y = CY2 - (CY2 - CY1) * temperature / 100;
+    cv.setPenColor(Color::BrightRed);
+    cv.drawLine(CX2 - 2, previousY, CX2, y);
+    previousY = y;
+
+    ++t;
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+</pre>
+
+<div class="tip"><p>Performance in one sentence: prefer few large primitives to many small ones. A
+<code>fillRectangle()</code> is executed by optimized code that writes whole words of the frame buffer; a hundred
+<code>setPixel()</code> calls are a hundred primitives in the queue.</p></div>
+
+</section>

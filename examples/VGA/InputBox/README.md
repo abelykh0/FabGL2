@@ -18,6 +18,13 @@ The demo shows the dialogs one after the other (640x350 window on a 640x480 scre
    password (masked text input) and connects, showing the result
 9. **Restart** message
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Simple menu: click on one item](screenshots/inputbox_2.webp)<br>Simple menu: click on one item | ![Item selection with extra buttons (Add, Remove and the Options split button)](screenshots/inputbox_3.webp)<br>Item selection with extra buttons (Add, Remove and the Options split button) |
+| ![Folder browser on the SD card](screenshots/inputbox_4.webp)<br>Folder browser on the SD card | ![Progress bar with the Abort button](screenshots/inputbox_1.webp)<br>Progress bar with the Abort button |
+
 ## Controls
 
 Every dialog can be used with the mouse or the keyboard:

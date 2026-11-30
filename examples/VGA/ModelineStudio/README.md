@@ -5,6 +5,12 @@ current resolution and a frame around the visible area; every change is applied 
 modeline is printed on the serial console, ready to be copied into your code
 (`DisplayController.setResolution("...")`).
 
+## Screenshots
+
+| |
+|:---:|
+| ![Resolution, screen and viewport size and the commands, inside the frame of the visible area](screenshots/modelinestudio_1.webp)<br>Resolution, screen and viewport size and the commands, inside the frame of the visible area |
+
 ## What it demonstrates
 
 - The predefined resolutions (`VGA_640x480_60Hz`, `SVGA_800x600_56Hz`, ... up to 1280x768)

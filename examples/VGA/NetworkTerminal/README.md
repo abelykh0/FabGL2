@@ -5,6 +5,13 @@ A **WiFi network terminal** with a small command shell: scan and connect to WiFi
 
 At startup it runs `info`, `keyb us` and `scan` automatically, then shows the `>` prompt.
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Startup: the info command](screenshots/networkterminal_1.webp)<br>Startup: the info command | ![Connected to the WiFi network: info shows SSID and IP address, then ping](screenshots/networkterminal_2.webp)<br>Connected to the WiFi network: info shows SSID and IP address, then ping |
+| ![ASCII art received in a telnet session](screenshots/networkterminal_3.webp)<br>ASCII art received in a telnet session |  |
+
 ## Commands
 
 | Command | Description |

@@ -7,6 +7,13 @@ PS/2 keyboard and mouse. All the settings are configured on screen and saved in 
 At boot the terminal shows version, screen and terminal size, keyboard layout, terminal type and serial
 parameters (this can be disabled with *Show Info*).
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Startup screen with the current settings, on a blue background](screenshots/ansiterminal_1.webp)<br>Startup screen with the current settings, on a blue background | ![Terminal Configuration dialog (F12): emulation, keyboard layout, colors, serial parameters, resolution and font](screenshots/ansiterminal_2.webp)<br>Terminal Configuration dialog (F12): emulation, keyboard layout, colors, serial parameters, resolution and font |
+| ![The default green on black colors](screenshots/ansiterminal_3.webp)<br>The default green on black colors |  |
+
 ## Default settings
 
 | Setting | Default |

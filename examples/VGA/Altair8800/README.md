@@ -2,10 +2,16 @@
 
 Emulator of the **MITS Altair 8800** computer with Intel 8080 or Zilog Z80 CPU, 64 KB of RAM, up to four
 88-DCDD 8" floppy disk drives and serial I/O boards. It boots **CP/M** (1.4, 2.2, 3), Altair Disk BASIC or
-Altair DOS from the disk images included in the firmware. Watch it on
-[YouTube](https://www.youtube.com/watch?v=y0opVifEyS8).
+Altair DOS from the disk images included in the firmware.
 
 The video output is a 80x25 text terminal (ADM-31 emulation by default) on VGA; the keyboard is a PS/2 keyboard.
+
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Boot screen: emulator information and the CP/M 2.2 directory of drive A](screenshots/altair8800_3.webp)<br>Boot screen: emulator information and the CP/M 2.2 directory of drive A | ![Ladder, a CP/M text game from the games disk](screenshots/altair8800_2.webp)<br>Ladder, a CP/M text game from the games disk |
+| ![The emulator menu (F12) below a BASIC program listing](screenshots/altair8800_1.webp)<br>The emulator menu (F12) below a BASIC program listing | ![CP/M 2.2 ready at the A> prompt](screenshots/altair8800_4.webp)<br>CP/M 2.2 ready at the A> prompt |
 
 ## Getting started
 

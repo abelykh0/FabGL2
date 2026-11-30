@@ -1,0 +1,173 @@
+<section class="chapter">
+<h1>Installing ESP-IDF</h1>
+
+<p class="lead">ESP-IDF is the official development framework of Espressif: compiler, libraries, build system and
+flashing tools. FabGL2 requires ESP-IDF 6.1 or newer. This chapter installs it on macOS, Windows and Linux with the
+ESP-IDF Installation Manager, then checks that everything works.</p>
+
+<h2>Overview</h2>
+
+<p>Since version 6.0 the recommended way to install ESP-IDF is <b>EIM</b>, the ESP-IDF Installation Manager. EIM
+exists as a graphical application and as a command line tool (<code>eim</code>); both download ESP-IDF, the
+cross-compilers, Python and the other tools, and create a script that prepares a terminal for development.</p>
+
+<p>The steps are the same on every system:</p>
+<ol>
+  <li>install the prerequisites (on Windows EIM installs them for you);</li>
+  <li>install EIM;</li>
+  <li>use EIM to install ESP-IDF;</li>
+  <li>open a terminal with the ESP-IDF environment active and run <code>idf.py</code>.</li>
+</ol>
+
+<div class="note"><p>The commands of this chapter follow the Espressif documentation at the time of writing. If
+something has changed, the "Get Started" guide at <a href="https://docs.espressif.com/projects/esp-idf/">docs.espressif.com</a>
+is the authoritative reference: FabGL2 only needs a working ESP-IDF 6.1 or newer.</p></div>
+
+<h2>macOS</h2>
+
+<p><span class="os">macOS</span> Install <a href="https://brew.sh">Homebrew</a> if you don't have it, then the
+prerequisites:</p>
+
+<pre class="sh">
+brew install libgcrypt glib pixman sdl2 libslirp dfu-util cmake python
+</pre>
+
+<p>Install EIM from the Espressif tap, either the command line tool or the graphical application:</p>
+
+<pre class="sh">
+brew tap espressif/eim
+brew install eim                 # command line installer
+brew install --cask eim-gui      # or: graphical installer
+</pre>
+
+<p>Then install ESP-IDF. Without parameters <code>eim install</code> installs the latest stable release; with
+<code>-i</code> you choose a specific version; <code>eim wizard</code> asks interactively:</p>
+
+<pre class="sh">
+eim install -i v6.1.1
+</pre>
+
+<p>At the end EIM prints the command that activates the environment. With the default location it is:</p>
+
+<pre class="sh">
+source ~/.espressif/tools/activate_idf_v6.1.1.sh
+</pre>
+
+<p>Run it in every new terminal where you want to use <code>idf.py</code> (or add an alias to your shell profile,
+for example <code>alias idf61='source ~/.espressif/tools/activate_idf_v6.1.1.sh'</code>).</p>
+
+<div class="tip"><p>If a build tool reports an <code>xcrun</code> error, install the Apple command line tools with
+<code>xcode-select --install</code>.</p></div>
+
+<h2>Windows</h2>
+
+<p><span class="os">Windows</span> EIM checks the prerequisites (Git and Python) and offers to install the missing
+ones. Install EIM with WinGet from a PowerShell window:</p>
+
+<pre class="ps">
+winget install Espressif.EIM          # graphical installer
+winget install Espressif.EIM-CLI      # or: command line installer
+</pre>
+
+<p>The installers are also available as downloads from <code>dl.espressif.com/dl/eim</code>. Start the graphical
+installer and follow the wizard (choose ESP-IDF 6.1 or newer and the ESP32 target), or use the command line:</p>
+
+<pre class="ps">
+eim install -i v6.1.1
+</pre>
+
+<p>The installer creates a desktop shortcut for each installed version (<b>IDF_PowerShell</b>): it opens a PowerShell
+window with the ESP-IDF environment already active. Use that window for all the commands of this tutorial.</p>
+
+<div class="tip"><p>Keep the paths short and without spaces: ESP-IDF builds deep directory trees, and Windows
+paths have a length limit. A project in <code>C:\esp\myapp</code> is safer than one in a deep folder of your
+user profile.</p></div>
+
+<h2>Linux</h2>
+
+<p><span class="os">Linux</span> On Debian, Ubuntu and derived distributions, add the Espressif APT repository and
+install EIM (it also brings the prerequisites):</p>
+
+<pre class="sh">
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://dl.espressif.com/dl/eim/eim.gpg -o /etc/apt/keyrings/eim.gpg
+sudo chmod 0644 /etc/apt/keyrings/eim.gpg
+sudo curl -fsSL https://dl.espressif.com/dl/eim/eim.sources -o /etc/apt/sources.list.d/espressif.sources
+sudo apt update
+sudo apt install eim-cli         # command line only (eim = graphical + command line)
+</pre>
+
+<p>Fedora and RHEL have a DNF repository (<code>sudo dnf install eim-cli</code>), Arch Linux a pacman package, and
+Homebrew for Linux works as on macOS: see the EIM documentation for the repository setup. If you install EIM in
+another way, install the prerequisites first, for example on Debian/Ubuntu:</p>
+
+<pre class="sh">
+sudo apt install git wget flex bison gperf ccache libffi-dev libssl-dev dfu-util \
+                 libusb-1.0-0 python3 python3-pip python3-venv
+</pre>
+
+<p>Then install ESP-IDF and activate it as on macOS:</p>
+
+<pre class="sh">
+eim install -i v6.1.1
+source ~/.espressif/tools/activate_idf_v6.1.1.sh
+</pre>
+
+<p>To access the serial port without root privileges, add your user to the <code>dialout</code> group (on Arch
+Linux <code>uucp</code>), then log out and in again:</p>
+
+<pre class="sh">
+sudo usermod -a -G dialout $USER
+</pre>
+
+<h2>The classic installation</h2>
+
+<p>The method used before ESP-IDF 6.0 is still documented and still works: clone the repository, run the install
+script once, then the export script in every terminal.</p>
+
+<pre class="sh">
+mkdir -p ~/esp && cd ~/esp
+git clone -b v6.1.1 --recursive https://github.com/espressif/esp-idf.git
+cd esp-idf
+./install.sh esp32               # Windows: install.bat or install.ps1
+. ./export.sh                    # Windows: export.bat or export.ps1 (in every new terminal)
+</pre>
+
+<p>It is useful when you want to follow a development branch of ESP-IDF or keep several versions side by side.</p>
+
+<h2>Checking the installation</h2>
+
+<p>In a terminal with the environment active:</p>
+
+<pre class="sh">
+idf.py --version
+</pre>
+
+<p>It must print an ESP-IDF version 6.1 or newer. If the command is not found, the environment is not active in this
+terminal: run the activation script again (or open the IDF PowerShell on Windows).</p>
+
+<h2>Finding the serial port</h2>
+
+<p>Connect the board with a USB cable. The board contains a USB-to-serial converter that appears as a serial port:</p>
+
+<table>
+<thead><tr><th style="width:16%">System</th><th>Port name</th><th>How to find it</th></tr></thead>
+<tbody>
+<tr><td>macOS</td><td><code>/dev/cu.usbserial-XXXX</code> or <code>/dev/cu.wchusbserial-XXXX</code></td><td><code>ls /dev/cu.*</code> before and after connecting the board</td></tr>
+<tr><td>Linux</td><td><code>/dev/ttyUSB0</code> or <code>/dev/ttyACM0</code></td><td><code>ls /dev/tty*</code> or <code>dmesg | tail</code> after connecting</td></tr>
+<tr><td>Windows</td><td><code>COM3</code>, <code>COM4</code>...</td><td>Device Manager, "Ports (COM &amp; LPT)"</td></tr>
+</tbody>
+</table>
+
+<p>If no port appears, the system lacks the driver of the converter chip (WCH CH340/CH9102 or Silicon Labs CP210x,
+depending on the board): install it from the chip vendor's site. Also try another cable: many USB cables only carry
+power.</p>
+
+<h2>Editors and IDEs</h2>
+
+<p>Any editor works: ESP-IDF projects are built from the command line with <code>idf.py</code>. If you prefer an
+integrated environment, the <b>ESP-IDF extension for Visual Studio Code</b> (by Espressif) can use the installation
+made by EIM and offers build, flash, monitor and debugging buttons. CLion and other CMake-aware IDEs can open the
+projects too.</p>
+
+</section>

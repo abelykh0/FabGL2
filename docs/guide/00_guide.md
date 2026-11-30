@@ -5,6 +5,9 @@ This guide explains how the parts of FabGL fit together and how to use them in a
 Each chapter covers one subsystem, with short, complete code snippets. For the details of every class and method,
 see the API reference (the "Classes" and "Topics" sections).
 
+For a longer, step-by-step introduction (installation of ESP-IDF and FabGL2, the examples, complete applications
+built from scratch) read the <a href="FabGL2_Tutorial.pdf">FabGL2 Tutorial</a> (PDF).
+
 - @subpage guide_start "Getting started"
 - @subpage guide_display "Choosing and configuring a display controller"
 - @subpage guide_canvas "Drawing with Canvas"

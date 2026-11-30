@@ -1,0 +1,112 @@
+<section class="chapter">
+<h1>Files and settings</h1>
+
+<p class="lead">Applications need to store things: documents, disk images, sounds, high scores, user preferences.
+FabGL2 offers two tools: <code>FileBrowser</code> for files on the SD card and on the internal flash, and
+<code>Preferences</code> for small settings stored in the NVS partition of the flash.</p>
+
+<h2>Mounting the file systems</h2>
+
+<p>Files are accessed with the standard C functions (<code>fopen()</code>, <code>fread()</code>, <code>fprintf()</code>...)
+once a file system is mounted at a path. <code>FileBrowser</code> mounts the two kinds of storage with one call:</p>
+
+<pre class="cpp">
+// SD card in SPI mode (default pins: MISO 16, MOSI 17, CLK 14, CS 13), mounted at "/SD"
+if (FileBrowser::mountSDCard(false, "/SD"))
+  printf("SD card mounted\n");
+
+// SPIFFS, the file system in the internal flash, mounted at "/flash"
+FileBrowser::mountSPIFFS(true, "/flash");            // true = format it if it cannot be mounted
+</pre>
+
+<p>The SD card must be formatted FAT or FAT32. SPIFFS needs a partition in the partition table: the examples that use
+it ship a <code>partitions.csv</code> like this one (2 MB of application, the rest for files):</p>
+
+<div class="codecap">partitions.csv</div>
+<pre class="conf">
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     0x9000,  0x5000,
+phy_init, data, phy,     0xe000,  0x2000,
+factory,  app,  factory, 0x10000, 0x200000,
+spiffs,   data, spiffs,  ,        0x1F0000,
+</pre>
+
+<p>and select it in <code>sdkconfig.defaults</code> with <code>CONFIG_PARTITION_TABLE_CUSTOM=y</code> and
+<code>CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"</code>.</p>
+
+<h2>Browsing and managing files</h2>
+
+<p>A <code>FileBrowser</code> object lists a directory and performs operations relative to it:</p>
+
+<pre class="cpp">
+FileBrowser dir("/SD");
+
+for (int i = 0; i < dir.count(); ++i) {
+  auto item = dir.get(i);
+  printf("%s%s\n", item->name, item->isDir ? "/" : "");
+}
+
+dir.makeDirectory("SAVES");
+dir.changeDirectory("SAVES");                      // now in /SD/SAVES
+
+FILE * f = dir.openFile("score.txt", "w");          // a normal FILE *
+fprintf(f, "%d\n", 12345);
+fclose(f);
+
+dir.reload();                                      // the listing is cached: reload after changes
+dir.rename("score.txt", "best.txt");
+printf("size: %d bytes\n", (int) dir.fileSize("best.txt"));
+dir.remove("best.txt");
+</pre>
+
+<p>Other useful methods: <code>exists()</code> (in the cached listing) and <code>filePathExists()</code> (on the file
+system), <code>setSorted()</code>, <code>getFullPath()</code>, <code>truncate()</code>, <code>createTempFilename()</code>, the
+file dates. <code>FileBrowser::getFSInfo()</code> returns total and used space, <code>format()</code> formats a drive.</p>
+
+<div class="tip"><p>In a GUI, <code>uiFileBrowser</code> shows a <code>FileBrowser</code> as a list control, and
+<code>InputBox::fileSelector()</code> or <code>uiApp::fileDialog()</code> let the user choose a file with one call.</p></div>
+
+<h2>Performance and reliability on the SD card</h2>
+
+<ul>
+  <li>Read and write in blocks of at least 512 bytes (better a few KB); avoid many small writes.</li>
+  <li>Writes from buffers in internal RAM aligned to 4 bytes are faster: buffers in PSRAM or unaligned need a temporary
+    copy for the DMA of the SPI controller.</li>
+  <li>Close files (or <code>fflush()</code>) to make sure the data is really written: a reset loses the data still in
+    the buffers.</li>
+  <li>The SD card shares nothing with the display, but long file operations block the task that performs them: in a
+    GUI application, run them in a separate task.</li>
+</ul>
+
+<h2>Settings in flash: Preferences</h2>
+
+<p>For small values (settings, the last selected item, a high score) a file system is overkill.
+<code>Preferences</code> stores key/value pairs in the NVS partition, which is present in every ESP-IDF partition
+table:</p>
+
+<pre class="cpp">
+Preferences prefs;
+prefs.begin("myapp");                            // namespace: up to 15 characters
+
+int brightness = prefs.getInt("bright", 80);     // 80 when the key doesn't exist yet
+prefs.putInt("bright", brightness);
+
+char ssid[33];
+prefs.getString("ssid", ssid, sizeof(ssid));
+prefs.putString("ssid", "MyNetwork");
+
+struct Settings { uint8_t volume; uint8_t layout; char name[16]; } settings;
+prefs.getBytes("settings", &settings, sizeof(settings));   // structures as binary blobs
+prefs.putBytes("settings", &settings, sizeof(settings));
+
+prefs.end();
+</pre>
+
+<p>When you store structures, add a version number (a separate key) and increment it when the structure changes: at
+startup, a different version means the stored data has the old layout. The Synth and DrumMachine examples do it for
+their presets and patterns.</p>
+
+<div class="note"><p><code>idf.py erase-flash</code> erases the NVS partition too: all the stored settings return to
+their defaults.</p></div>
+
+</section>

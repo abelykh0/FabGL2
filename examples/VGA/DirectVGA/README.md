@@ -8,6 +8,12 @@ borders at the top and bottom of the screen.
 
 The demo runs on its own: there are no controls.
 
+## Screenshots
+
+| |
+|:---:|
+| ![The red square bouncing over the blue background, between the color lines, drawn one scanline at a time](screenshots/directvga_1.webp)<br>The red square bouncing over the blue background, between the color lines, drawn one scanline at a time |
+
 ## What it demonstrates
 
 - `fabgl::VGADirectController` with `setDrawScanlineCallback()` and `setScanlinesPerCallBack()`

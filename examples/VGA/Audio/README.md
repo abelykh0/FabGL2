@@ -6,6 +6,12 @@ generator, volume and frequency, all mixed together by `fabgl::SoundGenerator` i
 At startup there are four channels, plus the *Main Controls* window. All the channels start disabled: tick
 *Enable* in a channel to hear it.
 
+## Screenshots
+
+| |
+|:---:|
+| ![Four channel windows (volume, frequency, waveform) and the Main Controls window with the master volume](screenshots/audio_1.webp)<br>Four channel windows (volume, frequency, waveform) and the Main Controls window with the master volume |
+
 ## Controls
 
 Each **Channel** window:

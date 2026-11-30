@@ -5,6 +5,12 @@ on an on-screen keyboard or from a MIDI keyboard over Bluetooth LE (BLE-MIDI). E
 fixed point inside the sound generator interrupt. An arpeggiator with latch plays the held notes one at a time.
 64 presets with classic synthesizer sounds can be edited and saved.
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Oscillator, envelope and filter panels, presets, arpeggiator and piano keyboard (preset 01 BRASS SECTION)](screenshots/synth_1.webp)<br>Oscillator, envelope and filter panels, presets, arpeggiator and piano keyboard (preset 01 BRASS SECTION) | ![Playing a chord: the pressed keys are highlighted and the VOICES leds show the active voices](screenshots/synth_2.webp)<br>Playing a chord: the pressed keys are highlighted and the VOICES leds show the active voices |
+
 ## Screen
 
 A dark "hardware synth" panel with a custom 16-color palette, 640x400 pixels centered in a 640x480 video mode

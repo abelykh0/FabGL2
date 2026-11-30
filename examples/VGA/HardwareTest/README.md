@@ -18,6 +18,12 @@ The window ("Hardware test", 640x480 VESA mode, 16 colors) contains one row per 
 The GPIO lists contain only the pins not used by VGA, PS/2 and audio (inputs: 0, 1, 2, 3, 12, 13, 14, 16, 17, 18,
 34, 35, 36, 39; outputs: 0, 1, 2, 3, 12, 13, 14, 16, 17, 18). GPIO 1 and 3 are the serial console pins.
 
+## Screenshots
+
+| |
+|:---:|
+| ![The test window: color bars, keyboard, sound, SD card, GPIO and WiFi tests](screenshots/hardwaretest_1.webp)<br>The test window: color bars, keyboard, sound, SD card, GPIO and WiFi tests |
+
 ## What it demonstrates
 
 - A complete `uiApp` with frame, labels, color boxes, text edit, buttons, switch buttons, combo boxes and timers

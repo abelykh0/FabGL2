@@ -271,7 +271,7 @@ private:
 *         received += len;
 *       };
 *       // start GET method
-*       if (req.GET("http://www.fabglib.org/schema_audio.png") == 200)
+*       if (req.GET("https://www.fabglib.org/schema_audio.png") == 200)
 *         Term.printf("Received %d of %d bytes\r\n", received, req.contentLength());
 *     }
 *
@@ -311,7 +311,7 @@ public:
    * Example:
    *
    *     fabgl::HTTPRequest http;
-   *     if (http.open("http://www.fabglib.org/index.html") == 200) {
+   *     if (http.open("https://www.fabglib.org/index.html") == 200) {
    *       uint8_t buf[512];
    *       int len;
    *       while ((len = http.read(buf, sizeof(buf))) > 0)

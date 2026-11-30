@@ -1,0 +1,171 @@
+<section class="chapter">
+<h1>The terminal</h1>
+
+<p class="lead"><code>Terminal</code> emulates a video terminal: it receives characters and escape sequences,
+draws them on a display controller and sends back the keys typed on the PS/2 keyboard. It can be the text console of
+your application or a terminal for another computer. This chapter shows both uses and builds a small command shell.</p>
+
+<h2>A terminal in five lines</h2>
+
+<pre class="cpp">
+fabgl::VGA16Controller DisplayController;
+fabgl::PS2Controller   PS2Controller;
+fabgl::Terminal        Terminal;
+
+// in app_main()
+PS2Controller.begin(PS2Preset::KeyboardPort0);
+DisplayController.begin();
+DisplayController.setResolution(VGA_640x480_60Hz);
+Terminal.begin(&DisplayController);          // 80 columns, the rows depend on the resolution
+Terminal.connectLocally();                   // the application reads the keys
+Terminal.enableCursor(true);
+</pre>
+
+<p><code>Terminal</code> derives from <code>Stream</code>: it has <code>write()</code>, <code>printf()</code>,
+<code>read()</code> (optionally with a timeout) and <code>available()</code>. Like a real terminal it follows the ANSI
+conventions: a new line is <code>"\r\n"</code>.</p>
+
+<h2>Escape sequences</h2>
+
+<p>Colors, cursor movements and screen operations are requested by writing escape sequences, exactly as a program on
+a Unix system does. The most useful:</p>
+
+<table class="compact">
+<thead><tr><th style="width:34%">Sequence</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>\e[2J</code>, <code>\e[H</code></td><td>Clear the screen, cursor home</td></tr>
+<tr><td><code>\e[row;colH</code></td><td>Move the cursor (1-based)</td></tr>
+<tr><td><code>\e[K</code></td><td>Clear to the end of the line</td></tr>
+<tr><td><code>\e[30m</code> ... <code>\e[37m</code>, <code>\e[90m</code> ... <code>\e[97m</code></td><td>Foreground color (normal, bright)</td></tr>
+<tr><td><code>\e[40m</code> ... <code>\e[47m</code>, <code>\e[100m</code> ... <code>\e[107m</code></td><td>Background color</td></tr>
+<tr><td><code>\e[1m</code>, <code>\e[3m</code>, <code>\e[4m</code>, <code>\e[5m</code>, <code>\e[7m</code></td><td>Bold, italic, underlined, blinking, inverse</td></tr>
+<tr><td><code>\e[0m</code></td><td>Reset the attributes</td></tr>
+<tr><td><code>\e#6</code>, <code>\e#3</code> / <code>\e#4</code></td><td>Double width line, double height line (top / bottom half)</td></tr>
+<tr><td><code>\e[?25l</code>, <code>\e[?25h</code></td><td>Hide, show the cursor</td></tr>
+</tbody>
+</table>
+
+<pre class="cpp">
+Terminal.write("\e[2J\e[H");                                   // clear
+Terminal.write("\e[1;93mWarning:\e[0m disk almost full\r\n");    // bright yellow, bold
+Terminal.printf("\e[%d;%dH*", 10, 40);                         // a star at row 10, column 40
+</pre>
+
+<p><code>TerminalController</code> wraps the most common operations (cursor position, clear, colors) in methods, when
+you prefer not to write sequences by hand.</p>
+
+<h2>FabGL sequences: graphics, sound, GPIOs</h2>
+
+<p>Besides the standard sequences, the terminal understands FabGL-specific ones, starting with <code>ESC _</code> and
+ending with <code>$</code>. They let a program on a remote computer (a BASIC program on a Z80 board, for example)
+draw graphics, play sounds, read the mouse and control the GPIOs of the ESP32, just by printing text:</p>
+
+<pre class="cpp">
+Terminal.write("\e_GPEN255;255;0$");              // pen = yellow
+Terminal.write("\e_GLINE10;10;300;200$");          // line
+Terminal.write("\e_GBRUSH0;0;255$");              // brush = blue
+Terminal.write("\e_GFILLELLIPSE320;240;100;60$");  // filled ellipse
+Terminal.write("\e_S0;800;300;100$");              // sine wave, 800 Hz, 300 ms, volume 100
+Terminal.write("\e_DO12$");                        // GPIO 12 as output
+Terminal.write("\e_WH12$");                        // GPIO 12 high
+</pre>
+
+<p>There are sequences for pixels, rectangles, paths, sprites, scrolling, reading analog inputs and the mouse, and for
+waiting. The complete list is in the API reference ("Terminal special sequences"); the AnsiTerminal example installs
+BASIC demo programs that use them.</p>
+
+<h2>Worked example: a command shell</h2>
+
+<p><code>LineEditor</code> reads a line with full editing (cursor keys, insert, delete, home, end) on top of the
+terminal. With a few <code>strcmp()</code> we get a small shell:</p>
+
+<pre class="cpp long">
+#include "fabgl.h"
+#include <string.h>
+
+fabgl::VGA16Controller DisplayController;
+fabgl::PS2Controller   PS2Controller;
+fabgl::Terminal        Terminal;
+
+void showHelp()
+{
+  Terminal.write("\e[93mhelp\e[0m   this list\r\n"
+                 "\e[93mmem\e[0m    free memory\r\n"
+                 "\e[93mdraw\e[0m   some graphics\r\n"
+                 "\e[93mbeep\e[0m   a sound\r\n"
+                 "\e[93mclear\e[0m  clear the screen\r\n");
+}
+
+extern "C" void app_main()
+{
+  PS2Controller.begin(PS2Preset::KeyboardPort0);
+  DisplayController.begin();
+  DisplayController.setResolution(VGA_640x480_60Hz);
+
+  Terminal.begin(&DisplayController);
+  Terminal.connectLocally();
+  Terminal.enableCursor(true);
+  Terminal.write("\e[96mFabGL2 tiny shell\e[0m - type help\r\n");
+
+  fabgl::LineEditor editor(&Terminal);
+  while (true) {
+    Terminal.write("\e[92m> \e[0m");
+    editor.setText("");
+    char const * cmd = editor.edit();
+    Terminal.write("\r\n");
+
+    if (strcmp(cmd, "help") == 0)
+      showHelp();
+    else if (strcmp(cmd, "mem") == 0)
+      Terminal.printf("%d bytes free\r\n", (int) heap_caps_get_free_size(MALLOC_CAP_8BIT));
+    else if (strcmp(cmd, "draw") == 0) {
+      for (int i = 0; i < 20; ++i)
+        Terminal.printf("\e_GPEN%d;%d;255$\e_GLINE%d;300;%d;460$", i * 12, 255 - i * 12, 20 + i * 30, 620 - i * 30);
+    } else if (strcmp(cmd, "beep") == 0)
+      Terminal.write("\e_S1;440;200;80$");
+    else if (strcmp(cmd, "clear") == 0)
+      Terminal.write("\e[2J\e[H");
+    else if (cmd[0])
+      Terminal.printf("unknown command: %s\r\n", cmd);
+  }
+}
+</pre>
+
+<p>The NetworkTerminal and MultitaskingCPM examples are larger shells built the same way.</p>
+
+<h2>A serial terminal</h2>
+
+<p>To make a terminal for another computer, connect it to a serial port: the received characters are displayed, the
+typed keys are sent.</p>
+
+<pre class="cpp">
+fabgl::SerialPort                  SerialPort;
+fabgl::SerialPortTerminalConnector SerialPortTerminalConnector;
+
+// after Terminal.begin()
+SerialPort.setSignals(GPIO_NUM_34, GPIO_NUM_2);                          // RX, TX
+SerialPort.setup(2, 115200, 8, 'N', 1, FlowControl::Software);           // UART 2, 8N1, XON/XOFF
+SerialPortTerminalConnector.connect(&SerialPort, &Terminal);
+</pre>
+
+<p>The serial lines of the ESP32 work at 3.3 V: a computer with an RS-232 port needs a level shifter (MAX3232 or
+similar), while most modern boards with a "TTL" serial port can be connected directly (check their voltage). Hardware
+flow control (RTS/CTS) is available by passing the extra pins to <code>setSignals()</code>.</p>
+
+<h2>Emulations, fonts and colors</h2>
+
+<ul>
+  <li><code>Terminal.setTerminalType(TermType::VT52)</code> switches the emulation: ANSI/VT (default, with many VT220+
+    extensions), VT52, ADM-3A, ADM-31, Hazeltine 1500, Osborne I, Kaypro, ANSI Legacy. Old software written for those
+    terminals then works unchanged.</li>
+  <li><code>Terminal.begin(&amp;DisplayController, 132, 25)</code> chooses the columns and rows; the terminal selects a
+    font that fits, or <code>loadFont()</code> imposes one.</li>
+  <li><code>setForegroundColor()</code> and <code>setBackgroundColor()</code> set the default colors;
+    <code>setColorForAttribute()</code> shows bold, italic or underlined text in a color instead of (or as well as) the
+    style.</li>
+  <li>With <code>VGATextController</code> the terminal runs in the text mode, using very little memory.</li>
+  <li>Set <code>inputQueueSize</code> before <code>begin()</code> if characters are lost at high baud rates, and enable
+    flow control.</li>
+</ul>
+
+</section>

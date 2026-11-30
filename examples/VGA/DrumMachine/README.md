@@ -6,6 +6,13 @@ sequencer with three velocities and swing, real time recording with quantization
 It comes with 8 factory kits (a recorded acoustic kit and kits in the style of the TR-808, TR-909, CR-78, LM-1,
 LinnDrum LM-2 and DMX) and 32 factory patterns; user sounds (WAV files) are loaded from the micro SD card.
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Main screen: faders and pads of the 16 instruments, the step grid of pattern 01 ROCK 1 and the FD-16 kit](screenshots/drummachine_1.webp)<br>Main screen: faders and pads of the 16 instruments, the step grid of pattern 01 ROCK 1 and the FD-16 kit | ![Playing: the highlighted column follows the sequencer step](screenshots/drummachine_2.webp)<br>Playing: the highlighted column follows the sequencer step |
+| ![LOAD WAV: loads a user sound, or a whole kit folder, from the SD card](screenshots/drummachine_3.webp)<br>LOAD WAV: loads a user sound, or a whole kit folder, from the SD card |  |
+
 ## Screen
 
 A black panel with wooden end cheeks, cream legends and red seven segment displays:

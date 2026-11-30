@@ -1,0 +1,124 @@
+<section class="chapter">
+<h1>A tour of the library</h1>
+
+<p class="lead">FabGL2 is large: more than a hundred classes. They are grouped in a few families, each one with a
+clear role. This chapter is a map: what exists, where it is, and which chapter explains it.</p>
+
+<h2>One header, one namespace</h2>
+
+<p>Applications include <code>fabgl.h</code>, which brings in display, drawing, input, GUI, terminal, sound, storage
+and serial classes. Three groups have their own headers, included only by the applications that need them:
+<code>network/netutils.h</code> and <code>network/ICMP.h</code> (networking), <code>emudevs/...</code> (CPU cores and
+emulated chips, for example <code>emudevs/Z80.h</code>) and <code>devdrivers/MCP23S17.h</code>. All the classes are in
+the <code>fabgl</code> namespace; the most used names (<code>Canvas</code>, <code>Color</code>, <code>RGB888</code>,
+<code>Point</code>, <code>Rect</code>, <code>Bitmap</code>, <code>Sprite</code>, <code>PS2Preset</code>,
+<code>VirtualKeyItem</code>, <code>SoundGenerator</code>, <code>InputBox</code>, the <code>ui</code> classes...) are also
+available without the namespace. The sources are in <code>components/fabgl/src</code>:</p>
+
+<table>
+<thead><tr><th style="width:27%">Folder / file</th><th>Content</th></tr></thead>
+<tbody>
+<tr><td><code>dispdrivers/</code></td><td>Display controllers: VGA (2/4/8/16/64 colors, text, direct) and composite video</td></tr>
+<tr><td><code>canvas.h</code>, <code>displaycontroller.h</code></td><td>Drawing interface, bitmaps, sprites, colors, the primitive queue</td></tr>
+<tr><td><code>fabfonts.h</code>, <code>fonts/</code></td><td>About 40 embedded bitmap fonts, fixed and variable width</td></tr>
+<tr><td><code>scene.h</code>, <code>collisiondetector.h</code></td><td>Game loop and pixel-precise collision detection</td></tr>
+<tr><td><code>comdrivers/</code></td><td>PS/2 controller, serial port, UART stream, I2C, BLE-MIDI</td></tr>
+<tr><td><code>devdrivers/</code></td><td>Keyboard and layouts, mouse, sound generator, synthesizer, drum machine, DS3231, MCP23S17</td></tr>
+<tr><td><code>fabui.h</code>, <code>uitheme.h</code>, <code>inputbox.h</code></td><td>Graphical user interface, dark theme, ready-made dialogs</td></tr>
+<tr><td><code>terminal.h</code>, <code>terminfo.h</code></td><td>ANSI/VT terminal, emulations, line editor</td></tr>
+<tr><td><code>emudevs/</code></td><td>CPU cores (8080, Z80, 6502, 8086) and peripheral chips</td></tr>
+<tr><td><code>network/</code></td><td>WiFi, HTTP/HTTPS, TCP client, ICMP ping</td></tr>
+<tr><td><code>fabutils.h</code>, <code>preferences.h</code></td><td>File browser (SD card, SPIFFS), settings in NVS, delegates, geometry, utilities</td></tr>
+<tr><td><code>fabglconf.h</code></td><td>Compile-time constants: queue sizes, task stacks, ready-made modelines</td></tr>
+</tbody>
+</table>
+
+<h2>Display and drawing</h2>
+
+<p>Every graphical application starts from a <b>display controller</b>. All bitmapped controllers derive from
+<code>BitmappedDisplayController</code>, so the code that draws is the same whatever the output: the same
+<code>Canvas</code>, GUI and terminal work on a 16-color VGA screen, a 64-color one or a PAL TV. The choice of the
+controller is about colors, resolution, memory and CPU (Chapter 14).</p>
+
+<p><b>Canvas</b> offers the drawing operations: pixels, lines with width and ends, rectangles (also rounded),
+ellipses, polygons, bitmaps, text with fonts and effects, scrolling and copying areas, clipping and origin. Colors
+are given as named colors or as RGB values and are mapped to the nearest color available (Chapter 15).</p>
+
+<p><b>Bitmaps</b> hold images in 1-bit mask, 8-bit RGBA2222 or 32-bit RGBA8888 format; <b>sprites</b> show bitmaps that
+move over the background without altering it; <b>Scene</b> runs a game loop with collision detection (Chapter 16).</p>
+
+<h2>Input</h2>
+
+<p><code>PS2Controller</code> manages the two PS/2 ports and creates the <code>Keyboard</code> and <code>Mouse</code>
+objects. The keyboard supports US, UK, German, Italian, Spanish, French, Belgian, Norwegian and Japanese layouts,
+virtual keys, ASCII translation, LEDs and typematic rate; the mouse supports relative and absolute positioning, the
+wheel and the on-screen pointer (Chapter 17).</p>
+
+<h2>User interface</h2>
+
+<p>Two levels. <code>InputBox</code> shows ready-made modal dialogs (message, text input, menu, list selection,
+progress bar, file and folder browser, WiFi setup) with one function call each. <code>uiApp</code> is a complete
+windowing system: frames, controls, focus, mouse, timers, modal windows, styles, and a ready-to-use dark theme. Its
+controls range from buttons and lists to knobs, faders, graphs, step grids and an on-screen piano (Chapter 18).</p>
+
+<h2>Terminal</h2>
+
+<p><code>Terminal</code> is an ANSI/VT100 terminal emulator drawn on a display controller. It can be the text
+console of the application, or a terminal for another computer connected through a serial port. It supports colors,
+attributes, double width and height lines, several terminal emulations and FabGL-specific sequences for graphics,
+sound and GPIOs (Chapter 19).</p>
+
+<h2>Sound</h2>
+
+<p><code>SoundGenerator</code> mixes waveform generators (sine, square, triangle, sawtooth, noise) and sampled sounds.
+Above it, <code>PolySynth</code> is a polyphonic synthesizer with envelopes, a resonant ladder filter, LFO and
+arpeggiator, and <code>DrumMachine</code> a sample based drum machine with a step sequencer. <code>BLEMIDI</code>
+receives MIDI messages over Bluetooth LE (Chapter 20).</p>
+
+<h2>Storage, network and devices</h2>
+
+<ul>
+  <li><b>FileBrowser</b> mounts the SD card and the internal flash file system and lists, creates, renames and
+    deletes files and folders; <b>Preferences</b> stores settings in the NVS flash partition (Chapter 21).</li>
+  <li><b>WiFiScanner</b>, <b>WiFiConnection</b>, <b>HTTPRequest</b> (HTTP and HTTPS, redirects, resumable downloads),
+    <b>TCPClient</b> and <b>ICMP</b> cover networking (Chapter 22).</li>
+  <li><b>SerialPort</b> and <b>UARTStream</b> handle the UARTs, <b>I2C</b> the I2C bus, <b>DS3231</b> a real-time clock,
+    <b>MCP23S17</b> a 16-bit SPI GPIO expander (Chapter 23).</li>
+</ul>
+
+<h2>Emulation</h2>
+
+<p>The CPU cores (<code>i8080</code>, <code>Z80</code>, <code>MOS6502</code>, <code>i8086</code>) execute
+instructions and call back the application to read and write memory and I/O ports. Together with the emulated chips
+(<code>VIA6522</code>, <code>PIC8259</code>, <code>PIT8253</code>, <code>PC8250</code>, <code>MC146818</code>,
+<code>i8042</code>) and the <code>GraphicsAdapter</code> (CGA, Hercules and text modes), they are the building blocks of
+the emulators included as examples (Chapter 23).</p>
+
+<h2>Utilities you will meet everywhere</h2>
+
+<ul>
+  <li><b>Delegate</b>: a callable member (a function or a lambda) used for events, like
+    <code>button-&gt;onClick = [&amp;]() { ... };</code></li>
+  <li><b>Point</b>, <b>Size</b>, <b>Rect</b>: geometry used by the canvas and the GUI.</li>
+  <li><b>RGB888</b>, <b>RGB222</b>, <b>Color</b>: colors. <code>Color</code> lists the 16 classic colors
+    (<code>Color::Red</code>, <code>Color::BrightCyan</code>...).</li>
+  <li><b>CoreUsage</b>: tells which core is less loaded, for your own CPU-intensive tasks.</li>
+  <li>Ready-made <b>modelines</b> in <code>fabglconf.h</code>: <code>VGA_320x200_75Hz</code>,
+    <code>VGA_400x300_60Hz</code>, <code>VGA_640x480_60Hz</code>, <code>SVGA_800x600_56Hz</code>,
+    <code>SVGA_1024x768_60Hz</code> and many more.</li>
+</ul>
+
+<h2>The documentation set</h2>
+
+<table>
+<thead><tr><th style="width:26%">Document</th><th>Use it for</th></tr></thead>
+<tbody>
+<tr><td>This tutorial</td><td>Learning: installation, concepts, step-by-step code.</td></tr>
+<tr><td>User Guide (www.fabglib.org)</td><td>A compact explanation of each subsystem, with short snippets.</td></tr>
+<tr><td>API reference (www.fabglib.org)</td><td>Every class, method, parameter and constant.</td></tr>
+<tr><td>Example READMEs</td><td>How to use each example application: keys, commands, files.</td></tr>
+<tr><td><code>docs/MIGRATION.md</code></td><td>Porting code from FabGL 1.x and from Arduino.</td></tr>
+</tbody>
+</table>
+
+</section>

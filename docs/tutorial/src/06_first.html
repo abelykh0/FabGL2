@@ -1,0 +1,243 @@
+<section class="chapter">
+<h1>Your first application</h1>
+
+<p class="lead">In this chapter you create an ESP-IDF project from scratch, add FabGL2, draw on a VGA monitor,
+read the keyboard and play a sound. Every file is shown in full: at the end you have a template for your own
+projects.</p>
+
+<h2>The project structure</h2>
+
+<p>A minimal ESP-IDF project with FabGL2 has four files:</p>
+
+<pre class="text">
+myapp/
+  CMakeLists.txt           the project: name and component folders
+  sdkconfig.defaults       configuration options that differ from the ESP-IDF defaults
+  main/
+    CMakeLists.txt         the "main" component: sources and dependencies
+    main.cpp               your code
+</pre>
+
+<div class="codecap">CMakeLists.txt</div>
+<pre class="cmake">
+cmake_minimum_required(VERSION 3.22)
+
+if(DEFINED ENV{FABGL_PATH})
+  set(EXTRA_COMPONENT_DIRS "$ENV{FABGL_PATH}/components/fabgl")
+else()
+  set(EXTRA_COMPONENT_DIRS "/path/to/FabGL2/components/fabgl")
+endif()
+
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(MINIMAL_BUILD ON)
+project(myapp)
+</pre>
+
+<p><code>MINIMAL_BUILD</code> compiles only the components that are really needed (yours, FabGL2 and their
+dependencies), so builds are faster.</p>
+
+<div class="codecap">main/CMakeLists.txt</div>
+<pre class="cmake">
+idf_component_register(SRCS "main.cpp"
+                       INCLUDE_DIRS "."
+                       REQUIRES fabgl)
+</pre>
+
+<h2>The configuration: sdkconfig.defaults</h2>
+
+<p>ESP-IDF keeps the configuration of a project in the <code>sdkconfig</code> file, generated at the first build from
+the defaults of ESP-IDF and from <code>sdkconfig.defaults</code>. All the FabGL2 examples start from this set of
+options:</p>
+
+<div class="codecap">sdkconfig.defaults</div>
+<pre class="conf">
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+# required by the PS/2 controller (ULP FSM program)
+CONFIG_ULP_COPROC_ENABLED=y
+CONFIG_ULP_COPROC_TYPE_FSM=y
+CONFIG_ULP_COPROC_RESERVE_MEM=4096
+</pre>
+
+<table>
+<thead><tr><th style="width:42%">Option</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><code>CPU_FREQ_MHZ_240</code>, <code>OPTIMIZATION_PERF</code></td><td>Full speed: video generation and emulators need it.</td></tr>
+<tr><td><code>FREERTOS_HZ=1000</code></td><td>Millisecond resolution for delays and timeouts (the default is 100 Hz, 10 ms).</td></tr>
+<tr><td><code>MAIN_TASK_STACK_SIZE=8192</code></td><td>Room for GUI applications, which use more stack than the default 3.5 KB.</td></tr>
+<tr><td><code>MAIN_TASK_AFFINITY_CPU1</code></td><td><code>app_main()</code> runs on core 1, leaving core 0 to the video and sound work of the library.</td></tr>
+<tr><td><code>CHECK_IDLE_TASK_CPU1=n</code></td><td>Busy loops on core 1 (emulators, games) don't trigger the task watchdog.</td></tr>
+<tr><td><code>ULP_COPROC_*</code></td><td>The PS/2 ports are handled by a program on the ULP coprocessor, which needs at least 2112 bytes of reserved memory. The build stops with a clear message if it is smaller.</td></tr>
+</tbody>
+</table>
+
+<p>Other options are changed interactively with <code>idf.py menuconfig</code>. Remember: <code>sdkconfig.defaults</code>
+is read only when <code>sdkconfig</code> is created. After editing it, delete <code>sdkconfig</code> (or run
+<code>idf.py fullclean</code>) to apply the changes.</p>
+
+<h2>Hello, VGA</h2>
+
+<div class="codecap">main/main.cpp</div>
+<pre class="cpp">
+#include "fabgl.h"
+
+fabgl::VGA16Controller DisplayController;     // 16 colors
+
+extern "C" void app_main()
+{
+  // default pins: R 22/21, G 19/18, B 5/4, HSync 23, VSync 15
+  DisplayController.begin();
+  DisplayController.setResolution(VGA_640x480_60Hz);
+
+  Canvas cv(&DisplayController);
+
+  cv.setBrushColor(Color::Blue);
+  cv.clear();                                   // fill the screen with the brush color
+
+  cv.selectFont(&fabgl::FONT_8x16);
+  cv.setPenColor(Color::BrightYellow);
+  cv.drawText(40, 40, "Hello from FabGL2!");
+
+  cv.setPenColor(Color::BrightWhite);
+  cv.drawRectangle(20, 20, cv.getWidth() - 21, cv.getHeight() - 21);
+
+  cv.setBrushColor(RGB888(255, 128, 0));       // any RGB color: the nearest of the palette is used
+  cv.fillEllipse(cv.getWidth() / 2, cv.getHeight() / 2, 200, 120);
+}
+</pre>
+
+<pre class="sh">
+idf.py build
+idf.py -p PORT flash monitor
+</pre>
+
+<p>A few things to notice:</p>
+
+<ul>
+  <li>The display controller is a <b>global object</b>: it must live as long as the video signal.</li>
+  <li><code>begin()</code> assigns the GPIOs, <code>setResolution()</code> allocates the frame buffer and starts the
+    signal. From then on the image is generated in the background by DMA and interrupts.</li>
+  <li><code>app_main()</code> returns, but the program does not end: the video output keeps running.</li>
+  <li>A <code>Canvas</code> does not own anything: it is a lightweight drawing interface to a display controller,
+    created where you need it.</li>
+</ul>
+
+<h2>Adding the keyboard</h2>
+
+<p>The PS/2 controller is started once with a <i>preset</i> that says what is connected to its two ports. The keyboard
+then delivers <i>virtual keys</i>, independent from the keyboard layout, with the corresponding ASCII character when
+there is one.</p>
+
+<pre class="cpp">
+fabgl::PS2Controller PS2Controller;
+
+// in app_main(), before using the keyboard
+PS2Controller.begin(PS2Preset::KeyboardPort0_MousePort1);
+auto keyboard = PS2Controller.keyboard();
+
+int x = 40, y = 80;
+VirtualKeyItem item;
+while (true) {
+  if (keyboard->getNextVirtualKey(&item) && item.down) {   // waits for the next key event
+    if (item.ASCII >= 32 && item.ASCII < 127) {
+      char str[2] = { (char) item.ASCII, 0 };
+      cv.drawText(x, y, str);
+      x += 8;
+    } else if (item.vk == fabgl::VK_RETURN) {
+      x = 40;
+      y += 16;
+    }
+  }
+}
+</pre>
+
+<h2>Adding sound</h2>
+
+<p>A <code>SoundGenerator</code> mixes any number of sound channels into the audio output (GPIO 25).
+<code>playSound()</code> plays a short sound on a temporary channel and returns immediately:</p>
+
+<pre class="cpp">
+SoundGenerator soundGenerator;
+
+// a short beep for every typed character: higher characters, higher pitch
+soundGenerator.playSound(SineWaveformGenerator(), 300 + item.ASCII * 5, 40);   // Hz, milliseconds
+</pre>
+
+<h2>The complete program</h2>
+
+<pre class="cpp long">
+#include "fabgl.h"
+
+fabgl::VGA16Controller DisplayController;
+fabgl::PS2Controller   PS2Controller;
+SoundGenerator         soundGenerator;
+
+extern "C" void app_main()
+{
+  PS2Controller.begin(PS2Preset::KeyboardPort0_MousePort1);
+
+  DisplayController.begin();
+  DisplayController.setResolution(VGA_640x480_60Hz);
+
+  Canvas cv(&DisplayController);
+  cv.setBrushColor(Color::Blue);
+  cv.clear();
+  cv.selectFont(&fabgl::FONT_8x16);
+  cv.setPenColor(Color::BrightYellow);
+  cv.drawText(40, 40, "Type something (ESC clears the screen)");
+  cv.setPenColor(Color::BrightWhite);
+
+  auto keyboard = PS2Controller.keyboard();
+  int x = 40, y = 80;
+
+  while (true) {
+    VirtualKeyItem item;
+    if (!keyboard->getNextVirtualKey(&item) || !item.down)
+      continue;
+    if (item.vk == fabgl::VK_ESCAPE) {
+      cv.clear();
+      x = 40;
+      y = 80;
+    } else if (item.vk == fabgl::VK_RETURN || x > cv.getWidth() - 48) {
+      x = 40;
+      y += 16;
+    } else if (item.ASCII >= 32 && item.ASCII < 127) {
+      char str[2] = { (char) item.ASCII, 0 };
+      cv.drawText(x, y, str);
+      x += 8;
+      soundGenerator.playSound(SineWaveformGenerator(), 300 + item.ASCII * 5, 40);
+    }
+    if (y > cv.getHeight() - 48) {
+      cv.scroll(0, -16);                       // scroll the screen up by one line
+      y -= 16;
+    }
+  }
+}
+</pre>
+
+<p>This small program already uses four subsystems of the library: the display controller, the canvas, the PS/2
+input and the sound generator. Part II explains how they work together; Part IV explores each of them.</p>
+
+<h2>Debugging with the serial monitor</h2>
+
+<p><code>printf()</code> output goes to the serial port and appears in <code>idf.py monitor</code>. It is the
+simplest debugging tool, and also shows crash reports: when the application crashes, the monitor decodes the
+backtrace into function names and source lines.</p>
+
+<ul>
+  <li><code>heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL)</code> prints the free internal RAM.</li>
+  <li><code>DisplayController.getViewPortHeight()</code> tells whether the whole frame buffer could be allocated
+    (see Chapter 24).</li>
+  <li>The ESP-IDF logging macros (<code>ESP_LOGI</code>, <code>ESP_LOGE</code>...) add timestamps and levels.</li>
+</ul>
+
+<div class="note"><p>Some applications reuse the serial pins (GPIO 1 and 3) for their own serial port, like the PC
+emulator does for its COM1. Their output then disappears from the monitor, and flashing may require pressing the BOOT
+button.</p></div>
+
+</section>

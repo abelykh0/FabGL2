@@ -17,6 +17,12 @@ The demo cycles through these screens, forever:
 
 There are no controls.
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![ANSI colors, text styles, double width and double height lines](screenshots/simpleterminalout_1.webp)<br>ANSI colors, text styles, double width and double height lines | ![Text and graphics mixed: points and lines drawn over the text](screenshots/simpleterminalout_2.webp)<br>Text and graphics mixed: points and lines drawn over the text |
+
 ## What it demonstrates
 
 - `fabgl::Terminal` on top of `fabgl::VGA16Controller`

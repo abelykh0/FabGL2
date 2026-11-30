@@ -1,0 +1,124 @@
+<section class="chapter">
+<h1>Networking</h1>
+
+<p class="lead">The ESP32 has WiFi built in. FabGL2 wraps the ESP-IDF network stack in a few simple classes: scan
+and connect, download files over HTTP or HTTPS, open TCP connections, ping. The challenge is not the code, which is
+short, but the memory: WiFi and TLS share the internal RAM with the frame buffer.</p>
+
+<h2>Scanning and connecting</h2>
+
+<p>The network classes have their own headers:</p>
+
+<pre class="cpp">
+#include "fabgl.h"
+#include "network/netutils.h"          // WiFiScanner, WiFiConnection, HTTPRequest, TCPClient
+#include "network/ICMP.h"              // ICMP (ping)
+</pre>
+
+<pre class="cpp">
+fabgl::WiFiScanner scanner;
+if (scanner.scan(10)) {                                   // up to 10 networks
+  for (int i = 0; i < scanner.count(); ++i) {
+    auto ap = scanner.get(i);
+    printf("%-32s %4d dBm  %s\n", (char const *) ap->ssid, ap->rssi,
+           fabgl::WiFiScanner::authModeStr(ap->authmode));
+  }
+}
+scanner.cleanUp();
+
+fabgl::WiFiConnection wifi;
+if (wifi.connect("MyNetwork", "MyPassword") == fabgl::WiFiConnectionState::Connected)
+  printf("connected, IP address %s\n", wifi.IPString());
+</pre>
+
+<p><code>connect()</code> waits up to 10 seconds by default. Keep the <code>WiFiConnection</code> object alive while
+you use the network (a global object, or one owned by your application class). Store the credentials with
+<code>Preferences</code> so the user types them only once; <code>InputBox</code> has a ready-made WiFi setup dialog.</p>
+
+<h2>Downloading with HTTP and HTTPS</h2>
+
+<p><code>HTTPRequest</code> downloads a page or a file. HTTPS works out of the box with the certificate bundle of
+ESP-IDF; redirects are followed. For files, the streaming interface writes the data as it arrives:</p>
+
+<pre class="cpp">
+bool download(char const * url, char const * path)
+{
+  fabgl::HTTPRequest http;
+  if (http.open(url) != 200) {                            // HTTP status code
+    http.close();
+    return false;
+  }
+  int expected = http.contentLength();
+  FILE * f = fopen(path, "wb");
+  static uint8_t buffer[4096];                           // internal RAM, 4-byte aligned
+  int len, received = 0;
+  while ((len = http.read(buffer, sizeof(buffer))) > 0) {
+    fwrite(buffer, 1, len, f);
+    received += len;
+  }
+  fclose(f);
+  http.close();
+  return expected < 0 || received == expected;            // check that nothing is missing
+}
+
+download("https://www.fabglib.org/downloads/disk.img", "/SD/disk.img");
+</pre>
+
+<p>A network connection can stall or drop during a big download: <code>read()</code> then returns 0 or a negative
+value before the end. Compare the received size with <code>contentLength()</code> and, if needed, resume with
+<code>http.open(url, received)</code>: the request asks only for the rest of the file (HTTP Range) and a server that
+supports it replies 206. <code>setTimeout()</code> changes the stall timeout (10 seconds by default). The PC emulator
+example downloads images of tens of MB this way, resuming after any interruption.</p>
+
+<p>For small resources, <code>GET()</code> with the <code>onData</code> delegate receives the content in pieces without
+the read loop.</p>
+
+<h2>TCP connections and ping</h2>
+
+<pre class="cpp">
+fabgl::TCPClient client;
+if (client.connect("towel.blinkenlights.nl", 23)) {     // host and port
+  client.write("\r\n", 2);
+  uint8_t c;
+  while (client.connected())
+    if (client.read(&c, 1) == 1)
+      Terminal.write(c);
+  client.stop();
+}
+
+fabgl::ICMP icmp;
+printf("%d us\n", icmp.ping("www.fabglib.org"));          // round trip time in microseconds, negative on failure
+</pre>
+
+<p>The NetworkTerminal example combines them into a telnet client with option negotiation.</p>
+
+<h2>Making room for WiFi and HTTPS</h2>
+
+<p>WiFi needs tens of KB of internal RAM; a TLS (HTTPS) connection needs several tens more, during the handshake and
+for the record buffers. With a 640x480 16-color frame buffer this does not fit with the default settings. The examples
+that download files (FileBrowser, VIC20, PCEmulator) reduce the buffers in <code>sdkconfig.defaults</code>:</p>
+
+<pre class="conf">
+# TLS buffers allocated only when needed
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT=y
+# fewer WiFi buffers
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_RX_BA_WIN=4
+# keep the TCP/IP stack away from the video interrupt
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
+</pre>
+
+<p>The last option matters for the picture: the TCP/IP task must run on core 0. On the core of the video interrupt it
+delays the video signal generation and the screen flickers heavily during transfers. Long network operations (TLS
+handshakes, downloads with SD card writes) should also run in their own task on <code>CoreUsage::quietCore()</code>,
+leaving the GUI task responsive.</p>
+
+<p>If memory is still short, the symptoms are errors such as <code>mbedtls_ssl_setup returned -0x008D</code> or
+"Failed to allocate memory": copy the complete memory block of the PCEmulator or VIC20 example (it also installs a
+custom TLS allocator), or use a display controller with fewer colors while downloading.</p>
+
+</section>

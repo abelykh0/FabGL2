@@ -3,7 +3,16 @@
 **IBM PC/XT emulator**: Intel 8086/8088 CPU, 1 MB of RAM, CGA (text, 320x200 and 640x200 graphics) and Hercules
 (720x348) video, PC speaker, PS/2 keyboard and mouse, two floppy drives, two hard disks and a serial port.
 It runs MS-DOS, FreeDOS, CP/M-86, Linux ELKS, Windows 3.0, GEM, GEOS and many DOS programs and games.
-Watch it on [YouTube](https://www.youtube.com/watch?v=3I1U2nEoxIQ).
+
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![The launcher: predefined machines with the state of their disk images, details of the selected one](screenshots/pcemulator_1.webp)<br>The launcher: predefined machines with the state of their disk images, details of the selected one | ![Windows 3.0 Program Manager in Hercules graphics (720x348)](screenshots/pcemulator_4.webp)<br>Windows 3.0 Program Manager in Hercules graphics (720x348) |
+| ![GEM/3 Desktop](screenshots/pcemulator_5.webp)<br>GEM/3 Desktop | ![GEOS 2.0 GeoManager](screenshots/pcemulator_6.webp)<br>GEOS 2.0 GeoManager |
+| ![MS-DOS QBasic](screenshots/pcemulator_2.webp)<br>MS-DOS QBasic | ![QBasic editing a BASIC program](screenshots/pcemulator_3.webp)<br>QBasic editing a BASIC program |
+| ![Microsoft Flight Simulator in CGA graphics](screenshots/pcemulator_7.webp)<br>Microsoft Flight Simulator in CGA graphics | ![A two-player racing game in CGA graphics](screenshots/pcemulator_9.webp)<br>A two-player racing game in CGA graphics |
+| ![A system benchmark: the emulated PC is 4.7 times faster than an IBM PC/XT](screenshots/pcemulator_8.webp)<br>A system benchmark: the emulated PC is 4.7 times faster than an IBM PC/XT |  |
 
 ## Requirements
 

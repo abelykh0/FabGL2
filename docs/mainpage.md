@@ -1,0 +1,183 @@
+FabGL2 {#mainpage}
+======
+
+<div class="fabgl-hero">
+<div class="fabgl-tagline">Graphics, audio, GUI and retro-computing library for the ESP32</div>
+<div class="fabgl-lead">
+Turn a few dollars of hardware into a complete computer: VGA or composite video, PS/2 keyboard and mouse,
+multi-channel sound, windows and controls, an ANSI terminal and emulators of classic CPUs.
+FabGL2 is a native <b>ESP-IDF</b> component (ESP-IDF 6.1 or newer), with no Arduino dependency.
+</div>
+<div class="fabgl-buttons">
+@ref guide_start "Get started"
+@ref guide "User Guide"
+<a href="FabGL2_Tutorial.pdf">Tutorial (PDF)</a>
+@ref guide_examples "Examples"
+<a href="https://github.com/fdivitto/FabGL2">GitHub</a>
+</div>
+</div>
+
+
+# Made with FabGL2 {#main_gallery}
+
+Every picture comes from one of the examples included in the repository, captured from a TTGO VGA32 board
+(an ESP32 and a handful of resistors).
+
+<div class="fabgl-gallery">
+<div class="fabgl-shot">
+@image html synth_2.webp
+<b>@ref example_Synth "FabGL Synth"</b><br>8-voice polyphonic synthesizer: resonant ladder filter, LFO, arpeggiator, 64 presets and Bluetooth MIDI
+</div>
+<div class="fabgl-shot">
+@image html drummachine_1.webp
+<b>@ref example_DrumMachine "FabGL Drum"</b><br>Drum machine with 16 instruments, 32 step sequencer, song mode and 8 kits
+</div>
+<div class="fabgl-shot">
+@image html pcemulator_4.webp
+<b>@ref example_PCEmulator "IBM PC/XT emulator"</b><br>8086 with CGA and Hercules graphics: MS-DOS, Windows 3.0, GEM, GEOS, ELKS
+</div>
+<div class="fabgl-shot">
+@image html vic20_1.webp
+<b>@ref example_VIC20 "Commodore VIC-20 emulator"</b><br>Games and cartridges included, many more downloaded from the Internet
+</div>
+<div class="fabgl-shot">
+@image html graphicaluserinterface_3.webp
+<b>@ref example_GraphicalUserInterface "Graphical user interface"</b><br>Overlapping windows, mouse, dark theme and a rich set of controls
+</div>
+<div class="fabgl-shot">
+@image html multitaskingcpm_5.webp
+<b>@ref example_MultitaskingCPM "Multitasking CP/M 3"</b><br>Up to 12 concurrent Z80 sessions, with WiFi, telnet and ping
+</div>
+<div class="fabgl-shot">
+@image html pcemulator_6.webp
+<b>@ref example_PCEmulator "GEOS on the PC emulator"</b><br>The emulated PC boots from disk images stored on the SD card
+</div>
+<div class="fabgl-shot">
+@image html altair8800_3.webp
+<b>@ref example_Altair8800 "Altair 8800 emulator"</b><br>Intel 8080 or Z80 running CP/M, Altair BASIC and DOS
+</div>
+<div class="fabgl-shot">
+@image html ansiterminal_2.webp
+<b>@ref example_AnsiTerminal "Serial VT/ANSI terminal"</b><br>A complete terminal for retro computers and serial consoles
+</div>
+</div>
+
+
+# What is inside {#main_features}
+
+<div class="fabgl-features">
+<div class="fabgl-feature">
+<b>Video output</b><br>
+VGA with 2 to 64 colors and resolutions up to 1280x768 (Linux-style modelines), a low-memory text mode, direct
+scanline rendering and PAL/NTSC color composite video from the internal DAC.<br>
+@ref guide_display "Display controllers"
+</div>
+<div class="fabgl-feature">
+<b>Graphics</b><br>
+Lines, rectangles, ellipses, paths, bitmaps, fonts and scrolling, executed during the vertical retrace (no
+flicker), double buffering and unlimited sprites with collision detection.<br>
+@ref guide_canvas "Canvas" &middot; @ref guide_sprites "Sprites"
+</div>
+<div class="fabgl-feature">
+<b>Keyboard and mouse</b><br>
+PS/2 keyboard with international layouts and PS/2 mouse, handled by the ULP coprocessor: both CPU cores stay
+free for the application.<br>
+@ref guide_input "Keyboard and mouse"
+</div>
+<div class="fabgl-feature">
+<b>Sound</b><br>
+Multi-channel mixer with waveform generators and samples, an 8-voice polyphonic synthesizer, a drum machine engine
+and Bluetooth LE MIDI input.<br>
+@ref guide_sound "Sound"
+</div>
+<div class="fabgl-feature">
+<b>Graphical user interface</b><br>
+Overlapping windows, mouse support, buttons, edits, lists, sliders, knobs, faders, graphs, an on-screen piano, a
+dark theme and ready-made dialogs (InputBox).<br>
+@ref guide_gui "GUI"
+</div>
+<div class="fabgl-feature">
+<b>Terminal</b><br>
+ANSI/VT100 compatible terminal with VT52, ADM-3A, ADM-31, Hazeltine 1500, Osborne I and Kaypro emulations, plus
+escape sequences for graphics, sound and GPIOs.<br>
+@ref guide_terminal "Terminal"
+</div>
+<div class="fabgl-feature">
+<b>Emulation</b><br>
+Intel 8080, Zilog Z80, MOS 6502 and Intel 8086 CPU cores and peripheral chips (VIA 6522, 8250 UART, 8253 PIT,
+8259 PIC, MC146818 RTC...).<br>
+@ref example_PCEmulator "PC" &middot; @ref example_VIC20 "VIC-20" &middot; @ref example_Altair8800 "Altair"
+</div>
+<div class="fabgl-feature">
+<b>Utilities</b><br>
+SD card and SPIFFS file browser, NVS preferences, WiFi, HTTP/HTTPS downloads, TCP and ICMP, serial port, I2C,
+DS3231 real-time clock and MCP23S17 GPIO expander.<br>
+@ref guide_tips "Memory and performance tips"
+</div>
+</div>
+
+
+# Hello, VGA {#main_hello}
+
+A complete ESP-IDF application that prints text on a VGA monitor:
+
+```cpp
+#include "fabgl.h"
+
+fabgl::VGA16Controller DisplayController;   // 16 colors
+
+extern "C" void app_main()
+{
+  DisplayController.begin();
+  DisplayController.setResolution(VGA_640x480_60Hz);
+
+  fabgl::Canvas cv(&DisplayController);
+  cv.clear();
+  cv.drawText(10, 10, "Hello from FabGL2!");
+}
+```
+
+@ref guide_start "Getting started" shows how to add the component to a project and how to continue from here.
+The <a href="FabGL2_Tutorial.pdf">FabGL2 Tutorial</a> (PDF, about 100 pages) goes from the installation of ESP-IDF on
+macOS, Windows and Linux to complete applications: a game, a GUI application, a synthesizer, a drum machine, a Z80
+computer.
+Coming from FabGL 1.x? Read the [migration guide](https://github.com/fdivitto/FabGL2/blob/master/docs/MIGRATION.md).
+
+
+# Hardware {#main_hardware}
+
+FabGL2 runs on the ESP32 (revision 1 or later). Ready-made boards such as the TTGO VGA32 and the Olimex
+[ESP32-SBC-FabGL](https://www.olimex.com/Products/Retro-Computers/ESP32-SBC-FabGL/open-source-hardware) have
+everything on board; otherwise the circuits are simple:
+
+- **VGA**: a resistor DAC, three 270 Ohm resistors for 8 colors or six for 64 colors (@ref confVGA "schema")
+- **PS/2** keyboard and mouse: a few resistors on the GPIOs (@ref confPS2 "schema")
+- **Audio**: GPIO 25 through the internal DAC (@ref confAudio "schema")
+- **Composite video**: no external components
+
+
+# Main classes {#main_classes}
+
+| Area | Classes |
+|---|---|
+| Display | fabgl::VGAController (64 colors), fabgl::VGA2Controller, fabgl::VGA4Controller, fabgl::VGA8Controller, fabgl::VGA16Controller, fabgl::VGATextController, fabgl::VGADirectController, fabgl::CVBS16Controller |
+| Drawing | fabgl::Canvas, fabgl::Bitmap, fabgl::Sprite, fabgl::Scene |
+| Input | fabgl::PS2Controller, fabgl::Keyboard, fabgl::Mouse |
+| GUI | fabgl::uiApp, fabgl::uiFrame and the other `ui` controls, fabgl::uiDarkTheme, fabgl::InputBox |
+| Terminal | fabgl::Terminal (see the @ref vttest "vttest score"), fabgl::LineEditor |
+| Sound | fabgl::SoundGenerator, fabgl::PolySynth, fabgl::DrumMachine, fabgl::BLEMIDI |
+| Emulation | fabgl::Z80, fabgl::i8080, fabgl::MOS6502, fabgl::i8086, fabgl::VIA6522 |
+| System | fabgl::FileBrowser, fabgl::Preferences, fabgl::SerialPort, fabgl::UARTStream, fabgl::I2C, fabgl::DS3231, fabgl::MCP23S17 |
+| Network | fabgl::WiFiScanner, fabgl::WiFiConnection, fabgl::TCPClient, fabgl::HTTPRequest, fabgl::ICMP |
+
+The "Topics" section groups all the classes by subsystem.
+
+
+# License {#main_license}
+
+Created by Fabrizio Di Vittorio. Copyright (c) 2019-2026 Fabrizio Di Vittorio. All rights reserved.
+
+FabGL2 is free software released under the GNU General Public License v3. For a commercial license, please contact
+fdivitto2013@gmail.com. You can support the development by purchasing the
+[ESP32-SBC-FabGL](https://www.olimex.com/Products/Retro-Computers/ESP32-SBC-FabGL/open-source-hardware) board from
+Olimex.

@@ -1,0 +1,154 @@
+<section class="chapter">
+<h1>Installing FabGL2</h1>
+
+<p class="lead">FabGL2 is an ESP-IDF component: a folder with a <code>CMakeLists.txt</code>, a <code>Kconfig</code>
+and the sources. A project uses it by telling the build system where the component is. This chapter shows the
+possible ways, from the simplest to the most automated, and how to build the examples.</p>
+
+<h2>Getting the repository</h2>
+
+<p>Clone the repository from GitHub (or download it as a ZIP file from the GitHub page):</p>
+
+<pre class="sh">
+git clone https://github.com/fdivitto/FabGL2.git
+</pre>
+
+<p>The repository contains:</p>
+
+<table>
+<thead><tr><th style="width:28%">Folder</th><th>Content</th></tr></thead>
+<tbody>
+<tr><td><code>components/fabgl/</code></td><td>The library: the ESP-IDF component (<code>CMakeLists.txt</code>, <code>Kconfig</code>, <code>idf_component.yml</code>, <code>src/</code>)</td></tr>
+<tr><td><code>examples/</code></td><td>One ESP-IDF project per example, in the categories <code>VGA</code>, <code>Composite</code> and <code>Others</code></td></tr>
+<tr><td><code>docs/</code></td><td>User guide, migration guide, this tutorial and the generated HTML documentation</td></tr>
+<tr><td><code>tools/</code></td><td>Font, image and WAV converters, scripts to build all the examples and the documentation</td></tr>
+<tr><td><code>Extras/</code></td><td>BASIC programs for the terminal and PC emulator examples</td></tr>
+</tbody>
+</table>
+
+<h2>Method 1: point the project to the component</h2>
+
+<p>The most direct way: keep the repository somewhere on disk and add the component folder to
+<code>EXTRA_COMPONENT_DIRS</code> in the project <code>CMakeLists.txt</code>:</p>
+
+<div class="codecap">CMakeLists.txt (project)</div>
+<pre class="cmake">
+cmake_minimum_required(VERSION 3.22)
+set(EXTRA_COMPONENT_DIRS "/path/to/FabGL2/components/fabgl")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(myapp)
+</pre>
+
+<p>and declare the dependency in the component of your application:</p>
+
+<div class="codecap">main/CMakeLists.txt</div>
+<pre class="cmake">
+idf_component_register(SRCS "main.cpp" REQUIRES fabgl)
+</pre>
+
+<p>This is how the examples work. Their <code>CMakeLists.txt</code> reads the location of the repository from the
+<code>FABGL_PATH</code> environment variable, and falls back to the repository that contains them:</p>
+
+<pre class="cmake">
+if(DEFINED ENV{FABGL_PATH})
+  set(FABGL_PATH $ENV{FABGL_PATH})
+else()
+  set(FABGL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../..")
+endif()
+set(EXTRA_COMPONENT_DIRS "${FABGL_PATH}/components/fabgl")
+</pre>
+
+<p>Use the same pattern in your projects: they build on every machine where <code>FABGL_PATH</code> is set.</p>
+
+<h2>Method 2: a git submodule</h2>
+
+<p>If your project is a git repository, you can include FabGL2 as a submodule. The library version is then recorded
+in your repository and everyone who clones it gets the same version:</p>
+
+<pre class="sh">
+cd myapp
+git submodule add https://github.com/fdivitto/FabGL2.git external/FabGL2
+</pre>
+
+<pre class="cmake">
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/external/FabGL2/components/fabgl")
+</pre>
+
+<p>Who clones your project uses <code>git clone --recursive</code> (or <code>git submodule update --init</code>).</p>
+
+<h2>Method 3: the Component Manager, from GitHub</h2>
+
+<p>The ESP-IDF Component Manager downloads dependencies automatically during the build. It can take a component
+directly from a git repository: add a <code>idf_component.yml</code> file to the <code>main</code> folder of your
+project:</p>
+
+<div class="codecap">main/idf_component.yml</div>
+<pre class="conf">
+dependencies:
+  fabgl:
+    git: https://github.com/fdivitto/FabGL2.git
+    path: components/fabgl     # the component is in this folder of the repository
+    version: master            # branch, tag or commit
+</pre>
+
+<p>Keep <code>REQUIRES fabgl</code> in <code>main/CMakeLists.txt</code> and remove <code>EXTRA_COMPONENT_DIRS</code>.
+At the first build the component is downloaded into the <code>managed_components</code> folder of the project and
+the resolved version is written to <code>dependencies.lock</code>. Use a tag instead of a branch to pin a release.</p>
+
+<h2>Method 4: the ESP Component Registry</h2>
+
+<p>The ESP Component Registry (<a href="https://components.espressif.com">components.espressif.com</a>) is the
+catalog of ready-to-use ESP-IDF components. When FabGL2 is published there, adding it to a project will take a single
+command, which writes the dependency into <code>main/idf_component.yml</code>:</p>
+
+<pre class="sh">
+idf.py add-dependency "fdivitto/fabgl2^2.0.0"     # name and version as listed on the registry
+</pre>
+
+<p>The component will then be downloaded and updated like any other registry component
+(<code>idf.py update-dependencies</code>). Check the FabGL2 README and the registry page for the exact component name
+once it is available; until then use one of the methods above.</p>
+
+<h2>Building and flashing an example</h2>
+
+<p>Every folder under <code>examples/</code> is a complete ESP-IDF project. <code>HardwareTest</code> is a good first
+choice: it checks the video output, the keyboard, the mouse, the sound and the SD card of your board.</p>
+
+<pre class="sh">
+cd FabGL2/examples/VGA/HardwareTest
+idf.py build
+idf.py -p /dev/cu.usbserial-0001 flash monitor      # Windows: -p COM3, Linux: -p /dev/ttyUSB0
+</pre>
+
+<p>The first build takes a few minutes (ESP-IDF itself is compiled); the next ones only compile what changed.
+<code>flash</code> writes the firmware, <code>monitor</code> shows the serial output of the board (exit with
+<kbd>Ctrl</kbd>+<kbd>]</kbd>). The target is already set by the example (<code>CONFIG_IDF_TARGET="esp32"</code> in
+<code>sdkconfig.defaults</code>).</p>
+
+<figure class="shot w70"><img src="examples/VGA/HardwareTest/screenshots/hardwaretest_1.webp"><figcaption>HardwareTest:
+if you see this window, video output, ESP-IDF and FabGL2 are working</figcaption></figure>
+
+<div class="tip"><p>If flashing fails with "Failed to connect", hold the <b>BOOT</b> button of the board while the
+upload starts (or press <b>BOOT</b> and <b>RESET</b> together, then release RESET first). Some applications use the
+serial pins for their own purposes and prevent the automatic reset into download mode.</p></div>
+
+<p>The repository also has scripts to build many examples at once, useful after an update of the library:</p>
+
+<pre class="sh">
+tools/build_examples.sh             # all the examples
+tools/build_examples.sh VGA/        # only the VGA examples
+tools/clean_examples.sh             # remove the build output
+</pre>
+
+<h2>Updating</h2>
+
+<ul>
+  <li>Cloned repository or submodule: <code>git pull</code> (in the submodule folder for method 2), then rebuild.</li>
+  <li>Component Manager: change the version in <code>idf_component.yml</code> or run
+    <code>idf.py update-dependencies</code>.</li>
+</ul>
+
+<p>When new source files are added to the library, an existing build folder may need <code>idf.py reconfigure</code>
+(the component collects its sources when the project is configured).</p>
+
+</section>

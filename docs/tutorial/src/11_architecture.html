@@ -1,0 +1,178 @@
+<section class="chapter">
+<h1>How FabGL2 works</h1>
+
+<p class="lead">The ESP32 has no video, sound or PS/2 hardware. FabGL2 builds them out of general purpose
+peripherals: the I2S unit and its DMA engine generate the video and audio signals, the ultra low power coprocessor
+talks to the PS/2 devices, and two interrupt handlers and a few tasks keep everything in sync.</p>
+
+<h2>The big picture</h2>
+
+<div class="diagram">
+  <div class="label">Your application</div>
+  <div class="row" style="grid-template-columns: repeat(4, 1fr)">
+    <div class="box app"><b>app_main()</b>application logic</div>
+    <div class="box app"><b>uiApp</b>windows, events</div>
+    <div class="box app"><b>Scene</b>games, sprites</div>
+    <div class="box app"><b>Terminal</b>text, serial</div>
+  </div>
+  <div class="label">FabGL2</div>
+  <div class="row" style="grid-template-columns: 2fr 1fr 1fr">
+    <div class="box lib"><b>Canvas &rarr; primitive queue &rarr; display controller</b>VGA16Controller, VGAController, VGATextController, CVBS16Controller...</div>
+    <div class="box lib"><b>PS2Controller</b>Keyboard, Mouse</div>
+    <div class="box lib"><b>SoundGenerator</b>channels, synth, drums</div>
+  </div>
+  <div class="row" style="grid-template-columns: 1fr 1fr 1fr 1fr">
+    <div class="box lib"><b>FileBrowser</b>SD card, SPIFFS</div>
+    <div class="box lib"><b>Network</b>WiFi, HTTP, TCP</div>
+    <div class="box lib"><b>Emulation</b>Z80, 6502, 8086...</div>
+    <div class="box lib"><b>Devices</b>serial, I2C, RTC, GPIO</div>
+  </div>
+  <div class="label">ESP32 hardware</div>
+  <div class="row" style="grid-template-columns: 2fr 1fr 1fr">
+    <div class="box hw"><b>I2S1 + DMA</b>VGA signals on 8 GPIOs (or DAC for composite)</div>
+    <div class="box hw"><b>ULP coprocessor</b>PS/2 clock and data</div>
+    <div class="box hw"><b>I2S0 + DMA + DAC</b>audio samples</div>
+  </div>
+</div>
+
+<p>The application talks to high-level objects; the library turns their requests into data that the hardware sends
+out by itself. The CPU is involved only to prepare that data.</p>
+
+<h2>Generating a VGA signal</h2>
+
+<p>A VGA monitor draws the picture line by line, left to right and top to bottom, like the electron beam of the old
+CRT monitors. For each line it expects the analog levels of red, green and blue for every pixel, then a short
+pause and a horizontal sync pulse; after the last line, a longer pause and a vertical sync pulse. The timings of
+all these phases are described by a <b>modeline</b>:</p>
+
+<pre class="text">
+"640x480@60Hz" 25.175   640 656 752 800   480 490 492 525   -HSync -VSync
+ name          pixel     visible, front porch, sync end,     same for lines   sync
+               clock MHz total pixels per line                               polarity
+</pre>
+
+<p>At 640x480 the monitor receives 25 million pixels per second: far too many for a CPU to output one by one. The
+ESP32 has an I2S peripheral which, in its parallel mode, sends 8 or 16 bits at a time from memory to GPIOs at a
+precise clock, driven by DMA. FabGL2 programs it with the pixel clock of the modeline and gives it a chain of DMA
+descriptors that describe a whole frame: each byte sent carries the 6 color bits plus the HSync and VSync bits.
+The resistor network turns the color bits into analog levels.</p>
+
+<p>The display controllers differ in how the DMA data is produced:</p>
+
+<ul>
+  <li><b>VGAController</b> (64 colors) keeps one byte per pixel in exactly the format sent to the GPIOs: the DMA reads
+    the frame buffer directly and the CPU does nothing to generate the signal. The price is memory: 640x480 would
+    need 300 KB, so this controller is used at lower resolutions (320x200, 400x300, 512x384).</li>
+  <li><b>Palette-based controllers</b> (VGA2, VGA4, VGA8, VGA16) pack 1-4 bits per pixel. An interrupt handler
+    converts the next lines from the packed format to the DMA format through the palette, just before the
+    beam reaches them. Memory drops to 40-150 KB at 640x480, at the cost of some CPU time.</li>
+  <li><b>VGATextController</b> stores characters and attributes (80x25) and renders the lines from a font in the
+    interrupt handler: very little memory, text only.</li>
+  <li><b>VGADirectController</b> has no frame buffer: your callback writes each line just before it is sent.</li>
+  <li><b>CVBS16Controller</b> drives the DAC with I2S to produce the analog PAL or NTSC composite signal.</li>
+</ul>
+
+<table>
+<thead><tr><th>Controller</th><th>Colors</th><th>Frame buffer at 640x480</th><th>CPU for the signal</th></tr></thead>
+<tbody>
+<tr><td>VGAController</td><td>64</td><td>300 KB (too large: use 400x300 or less)</td><td>none (DMA only)</td></tr>
+<tr><td>VGA16Controller</td><td>16 of 64</td><td>about 153 KB</td><td>up to 19% of a core</td></tr>
+<tr><td>VGA8Controller</td><td>8 of 64</td><td>about 113 KB</td><td>up to 23% of a core</td></tr>
+<tr><td>VGA4Controller</td><td>4 of 64</td><td>about 75 KB</td><td>up to 11% of a core</td></tr>
+<tr><td>VGA2Controller</td><td>2 of 64</td><td>about 40 KB</td><td>up to 10% of a core</td></tr>
+<tr><td>VGATextController</td><td>16, text only</td><td>less than 50 KB in total</td><td>up to 30% of a core</td></tr>
+</tbody>
+</table>
+
+<h2>Drawing without flicker: the primitive queue</h2>
+
+<p>If the application drew directly into the frame buffer while the monitor is reading it, a shape being erased and
+redrawn would sometimes be shown half done: the picture would flicker. FabGL2 avoids this with a queue.</p>
+
+<p>Every <code>Canvas</code> call (draw a line, fill a rectangle, write some text...) does not draw: it puts a
+<b>primitive</b> into the queue of the display controller and returns immediately. The primitives are executed in the
+background, mostly during the <b>vertical retrace</b>, the short interval between two frames when the monitor does
+not read the frame buffer. When the retrace ends before the queue is empty, execution continues at the next one.</p>
+
+<div class="diagram">
+  <div class="row" style="grid-template-columns: 1fr 0.25fr 1fr 0.25fr 1fr">
+    <div class="box app"><b>cv.drawLine(...)</b>application task</div>
+    <div class="box" style="border:none;background:none;font-size:14pt">&rarr;</div>
+    <div class="box lib"><b>primitive queue</b>1024 entries by default</div>
+    <div class="box" style="border:none;background:none;font-size:14pt">&rarr;</div>
+    <div class="box hw"><b>frame buffer</b>written during the vertical retrace</div>
+  </div>
+</div>
+
+<p>This design has a few consequences that every FabGL2 programmer should know:</p>
+
+<ul>
+  <li>Drawing calls are fast, but the result appears slightly later. <code>Canvas::waitCompletion()</code> waits until
+    the queue is empty (needed, for example, before reading pixels back).</li>
+  <li>When the queue is full, the next drawing call waits. Applications that draw thousands of primitives at once
+    can enlarge it (<code>queueSize</code>, before <code>begin()</code>) or, better, draw fewer and larger shapes.</li>
+  <li>The drawing state (pen and brush colors, font, clipping) belongs to the display controller, not to the
+    <code>Canvas</code> object. Draw from one task, or serialize drawing between tasks.</li>
+  <li>Sprites and the mouse pointer are composed over the picture by the library: it saves the background under them
+    and restores it when they move.</li>
+</ul>
+
+<h2>Reading the PS/2 devices</h2>
+
+<p>PS/2 keyboards and mice send their data serially on two lines, clock and data, at 10-17 kHz. The device drives the
+clock, so the host must react to every clock edge within microseconds. Instead of loading the main cores with this
+work, FabGL2 runs a small program on the <b>ULP coprocessor</b>, a tiny processor inside the ESP32 that normally
+supervises the chip in deep sleep. The ULP program samples both ports, assembles the bytes and wakes the main CPU
+with an interrupt only when a complete byte has arrived.</p>
+
+<p>Above this layer, the <code>Keyboard</code> class translates scancodes into <b>virtual keys</b>
+(<code>VK_a</code>, <code>VK_RETURN</code>, <code>VK_F1</code>...) using the selected keyboard layout, tracks the
+modifier keys and the LEDs, and queues key events. The <code>Mouse</code> class decodes movement packets, supports
+the wheel and can maintain an absolute pointer position that moves the mouse cursor on the screen.</p>
+
+<h2>Generating sound</h2>
+
+<p>The sound output uses the other I2S unit, connected to the internal 8-bit DAC (or a sigma-delta modulator on any
+GPIO). The DMA engine sends samples to the DAC at a constant rate (16384 Hz by default); whenever a buffer has been
+played, an interrupt asks every active <b>channel</b> (<code>WaveformGenerator</code>) for its next samples and mixes
+them.</p>
+
+<p>Because this code runs inside an interrupt handler, it follows strict rules: it is fast, it uses no floating
+point (the FPU cannot be used in interrupts on the ESP32) and it never waits. The synthesizer and the drum machine
+are built the same way: their parameters are set by the application, the sound is computed in fixed point in the
+interrupt. Optionally, the output can be <b>oversampled</b> with a 16 bit mix and noise shaping, so that the 8-bit
+DAC sounds much cleaner (Chapter 20).</p>
+
+<h2>Tasks and CPU cores</h2>
+
+<p>The ESP32 has two cores. FabGL2 distributes its work to keep the video stable even when WiFi is busy:</p>
+
+<table>
+<thead><tr><th>Work</th><th>Core</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Video interrupt of the palette-based and text controllers</td><td>the core not used by WiFi (core 1)</td><td>WiFi on the same core causes flickering</td></tr>
+<tr><td>Execution of the drawing primitives (palette-based controllers)</td><td>the other core (core 0)</td><td><code>CoreUsage::quietCore()</code></td></tr>
+<tr><td>Sound interrupt</td><td>core 0</td><td>same core as the drawing task</td></tr>
+<tr><td>PS/2 interrupt</td><td>core 1</td><td>wakes up the keyboard and mouse tasks</td></tr>
+<tr><td>WiFi and the TCP/IP stack</td><td>core 0</td><td>the examples pin the lwIP task to core 0</td></tr>
+<tr><td><code>app_main()</code> in the examples</td><td>core 1</td><td><code>CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1</code></td></tr>
+</tbody>
+</table>
+
+<p>You rarely need to think about it, but two rules help: long network or file operations go in a task on
+<code>CoreUsage::quietCore()</code>, and a task that never blocks must not run on a core where the task watchdog checks
+the idle task (the examples disable the check on core 1).</p>
+
+<h2>Memory</h2>
+
+<p>The frame buffer is allocated in internal RAM, in several blocks (one per group of lines) so that it fits in
+fragmented memory. While allocating it, FabGL2 always leaves at least 40 KB in the largest free block for the
+application. <b>If there is not enough memory, the library does not fail: it allocates fewer lines</b>, and the bottom
+of the screen stays empty. After <code>setResolution()</code>, <code>getViewPortHeight()</code> tells how many lines
+were actually allocated.</p>
+
+<p>The other big consumers of internal RAM are WiFi and TLS (HTTPS), Bluetooth and the GUI. A realistic budget for
+an application with a 16-color 640x480 display and a GUI leaves roughly 70-100 KB for everything else (the GraphicalUserInterface example shows 73 KB free); with WiFi and HTTPS, a lower
+resolution or fewer colors give more room. Chapter 24 shows how to measure and tune memory.</p>
+
+</section>

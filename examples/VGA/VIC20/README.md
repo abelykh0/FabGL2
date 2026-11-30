@@ -2,8 +2,14 @@
 
 Emulator of the **Commodore VIC-20** home computer: MOS 6502 CPU, VIC 6561 video and sound chip (PAL), two VIA
 6522, memory expansions up to 35 KB, cartridges, joystick and an emulated disk drive. It includes 22 programs (games
-and demos) and can download many more from the Internet. Watch it on
-[YouTube](https://www.youtube.com/watch?v=ZW427HVWYys).
+and demos) and can download many more from the Internet.
+
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Configuration screen: program list, RAM expansion, joystick, keyboard layout and downloads](screenshots/vic20_1.webp)<br>Configuration screen: program list, RAM expansion, joystick, keyboard layout and downloads | ![Popeye, one of the included games](screenshots/vic20_2.webp)<br>Popeye, one of the included games |
+| ![A shoot'em up from the included programs](screenshots/vic20_3.webp)<br>A shoot'em up from the included programs | ![Tetris Plus](screenshots/vic20_4.webp)<br>Tetris Plus |
 
 ## Getting started
 

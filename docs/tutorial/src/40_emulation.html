@@ -1,0 +1,168 @@
+<section class="chapter">
+<h1>Emulation and hardware interfaces</h1>
+
+<p class="lead">The CPU cores that run the PC, VIC-20 and CP/M examples are part of the library and can be used to
+build your own machines. This chapter shows how a CPU core is connected to memory and I/O, then covers the classes
+that talk to external hardware: serial ports, the I2C bus, a real-time clock and a GPIO expander.</p>
+
+<h2>How a CPU core works</h2>
+
+<p>A CPU core (<code>Z80</code>, <code>i8080</code>, <code>MOS6502</code>, <code>i8086</code>) executes instructions
+but owns no memory and no devices. You give it <b>callbacks</b>: functions called when the CPU reads or writes memory
+or an I/O port. You decide what is at each address: RAM, ROM, a video buffer, an emulated chip. Then you call
+<code>step()</code> in a loop: each call executes one instruction and returns the number of clock cycles it took,
+which you use to keep the emulated time.</p>
+
+<p>The headers of the emulation classes are not part of <code>fabgl.h</code>: include the ones you need, such as
+<code>emudevs/Z80.h</code>.</p>
+
+<h2>Worked example: a tiny Z80 computer</h2>
+
+<p>A machine with 64 KB of RAM and two output ports: port 0 prints a character on a terminal, port 1 stops the
+machine. The program in its memory prints a message.</p>
+
+<pre class="cpp long">
+#include "fabgl.h"
+#include "emudevs/Z80.h"
+
+fabgl::VGA16Controller DisplayController;
+fabgl::Terminal        Terminal;
+fabgl::Z80             cpu;
+
+static uint8_t ram[65536];
+static bool    running = true;
+
+// the program: prints the zero-terminated string at 0x000F through port 0, then writes port 1
+static const uint8_t program[] = {
+  0x21, 0x0F, 0x00,     // 0000  LD   HL, 000Fh
+  0x7E,                 // 0003  LD   A, (HL)
+  0xB7,                 // 0004  OR   A
+  0x28, 0x05,           // 0005  JR   Z, 000Ch
+  0xD3, 0x00,           // 0007  OUT  (0), A
+  0x23,                 // 0009  INC  HL
+  0x18, 0xF7,           // 000A  JR   0003h
+  0xD3, 0x01,           // 000C  OUT  (1), A
+  0x76,                 // 000E  HALT
+  'H', 'e', 'l', 'l', 'o', ' ', 'f', 'r', 'o', 'm', ' ', 'Z', '8', '0', '!', '\r', '\n', 0
+};
+
+// memory and I/O callbacks: context is the pointer passed to setCallbacks()
+static int  readByte(void * context, int addr)             { return ram[addr]; }
+static void writeByte(void * context, int addr, int value) { ram[addr] = value; }
+static int  readWord(void * context, int addr)             { return ram[addr] | (ram[(addr + 1) & 0xFFFF] << 8); }
+static void writeWord(void * context, int addr, int value) { ram[addr] = value; ram[(addr + 1) & 0xFFFF] = value >> 8; }
+static int  readIO(void * context, int addr)               { return 0xFF; }
+
+static void writeIO(void * context, int addr, int value)
+{
+  switch (addr & 0xFF) {
+    case 0: Terminal.write(value); break;       // port 0: console output
+    case 1: running = false;       break;       // port 1: power off
+  }
+}
+
+extern "C" void app_main()
+{
+  DisplayController.begin();
+  DisplayController.setResolution(VGA_640x480_60Hz);
+  Terminal.begin(&DisplayController);
+  Terminal.enableCursor(true);
+
+  memcpy(ram, program, sizeof(program));
+  cpu.setCallbacks(nullptr, readByte, writeByte, readWord, writeWord, readIO, writeIO);
+  cpu.reset();                                  // PC = 0
+
+  int64_t cycles = 0;
+  while (running)
+    cycles += cpu.step();                       // one instruction
+
+  Terminal.printf("CPU stopped after %lld cycles\r\n", cycles);
+}
+</pre>
+
+<p>From here a real machine grows naturally: a ROM loaded from a file, a keyboard input port that reads
+<code>Terminal.read()</code>, a disk controller that reads sectors from an image on the SD card, a timer interrupt,
+a speed limiter that compares the emulated cycles with <code>esp_timer_get_time()</code>. The Altair8800 example is a
+complete machine built exactly like this; MultitaskingCPM runs several Z80 cores, one per FreeRTOS task.</p>
+
+<h3>The other cores and the emulated chips</h3>
+
+<table>
+<thead><tr><th style="width:24%">Class</th><th>What it emulates</th><th style="width:22%">Used by</th></tr></thead>
+<tbody>
+<tr><td><code>i8080</code></td><td>Intel 8080</td><td>Altair8800</td></tr>
+<tr><td><code>Z80</code></td><td>Zilog Z80</td><td>Altair8800, MultitaskingCPM</td></tr>
+<tr><td><code>MOS6502</code></td><td>MOS 6502</td><td>VIC20</td></tr>
+<tr><td><code>i8086</code></td><td>Intel 8086/8088</td><td>PCEmulator</td></tr>
+<tr><td><code>VIA6522</code></td><td>Versatile interface adapter (timers, I/O ports)</td><td>VIC20</td></tr>
+<tr><td><code>PIC8259</code>, <code>PIT8253</code></td><td>Interrupt controller, programmable timer</td><td>PCEmulator</td></tr>
+<tr><td><code>PC8250</code>, <code>i8042</code>, <code>MC146818</code></td><td>Serial port, keyboard controller, real-time clock</td><td>PCEmulator</td></tr>
+<tr><td><code>GraphicsAdapter</code></td><td>Text, CGA and Hercules video from emulated memory</td><td>PCEmulator</td></tr>
+</tbody>
+</table>
+
+<p>The cores are written for speed (the 8086 core runs Windows 3.0 on an ESP32): keep the callbacks small, and put the
+emulated memory where it can be accessed quickly. 64 KB fit in internal RAM; the 1 MB of the PC lives in PSRAM.</p>
+
+<h2>Serial ports</h2>
+
+<p><code>UARTStream</code> is the simple way to use a UART: a <code>Stream</code> with <code>read()</code>,
+<code>write()</code> and <code>printf()</code>, buffered by the ESP-IDF driver.</p>
+
+<pre class="cpp">
+UARTStream uart;
+uart.begin(2, 115200, GPIO_NUM_34, GPIO_NUM_2);   // UART 2, baud rate, RX, TX
+uart.printf("temperature=%d\r\n", 21);
+while (uart.available())
+  handleByte(uart.read());
+</pre>
+
+<p><code>SerialPort</code> is the full-featured driver used by the terminal: interrupt driven, with software (XON/XOFF)
+and hardware (RTS/CTS) flow control, any data format and inverted signals. Use it with
+<code>SerialPortTerminalConnector</code> (Chapter 19) or directly with its callbacks.</p>
+
+<h2>I2C and a real-time clock</h2>
+
+<p><code>I2C</code> is a thread-safe I2C bus driver; <code>DS3231</code> reads and sets the time of the popular DS3231
+real-time clock module:</p>
+
+<pre class="cpp">
+fabgl::I2C    I2C;
+fabgl::DS3231 DS3231;
+
+I2C.begin(GPIO_NUM_4, GPIO_NUM_15);              // SDA, SCL
+DS3231.begin(&I2C);
+
+if (DS3231.available()) {
+  auto & dt = DS3231.datetime();
+  printf("%02d/%02d/%04d %02d:%02d:%02d\n", dt.dayOfMonth, dt.month, dt.year, dt.hours, dt.minutes, dt.seconds);
+}
+</pre>
+
+<p>Any other I2C device is accessed with <code>write()</code>, <code>read()</code> and <code>writeRead()</code>;
+<code>probe()</code> tells whether a device answers at an address. Choose the I2C pins among the GPIOs not used by
+video, PS/2 and audio (on the TTGO VGA32 the free ones are few: check the board schematic).</p>
+
+<h2>More GPIOs: the MCP23S17 expander</h2>
+
+<p>A VGA board uses most of the GPIOs of the ESP32. The MCP23S17 adds 16 GPIOs through the SPI bus (up to 8 chips on
+the same bus); the Olimex ESP32-SBC-FabGL has one on board.</p>
+
+<pre class="cpp">
+#include "devdrivers/MCP23S17.h"
+
+fabgl::MCP23S17 io;
+
+if (io.begin()) {                                 // default pins of the board
+  io.configureGPIO(MCP_B0, fabgl::MCPDir::Output);
+  io.configureGPIO(MCP_A1, fabgl::MCPDir::Input, true);   // with pull-up
+  io.writeGPIO(MCP_B0, true);
+  if (!io.readGPIO(MCP_A1))                       // the button pulls A1 low
+    printf("button pressed\n");
+}
+</pre>
+
+<p>Whole 8-bit ports can be written and read at once (<code>writePort()</code>, <code>readPort()</code>), and the
+expander can generate interrupts on input changes.</p>
+
+</section>

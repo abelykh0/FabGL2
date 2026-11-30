@@ -49,7 +49,7 @@ def fixLink(m):
 
 
 # links (not images: "![...](...)" is preceded by "!")
-text = re.sub(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)", fixLink, text)
+text = re.sub(r"(?<!!)\[([^\[\]]*)\]\(([^)\s]+)\)", fixLink, text)   # no '[' in the label: "ESC[" in code
 text = text.replace("(@ref examples_build) in the main README", "(@ref examples_build)")
 
 # Double quotes in normal text: for Doxygen a '"' starts a quoted string that ends at the next '"', and an
@@ -69,6 +69,22 @@ for i, line in enumerate(lines):
   elif not inBlock:
     lines[i] = escapeQuotes(line)
 text = "\n".join(lines)
+
+
+# Screenshots: on GitHub a table of "![caption](screenshots/<file>)<br>caption" cells. Doxygen would show the
+# images at full size inside the table: replace the table with @image commands (the images are found through
+# IMAGE_PATH and copied to the html folder) in a grid (class fabgl-screenshots, see fabgl.css).
+SHOT = re.compile(r"!\[[^\]]*\]\(screenshots/([^)\s]+)\)<br>([^|]*)")
+
+def screenshotGrid(m):
+  shots = SHOT.findall(m.group(0))
+  out = ['<div class="fabgl-screenshots">']
+  for file, caption in shots:
+    out.append('@image html %s "%s"' % (file, caption.strip().replace('\\"', "'").replace('"', "'")))
+  out.append("</div>")
+  return "\n".join(out) + "\n"
+
+text = re.sub(r"^\|[^\n]*\|\n\|[:\-| ]+\|\n(?:\|[^\n]*screenshots/[^\n]*\|\n)+", screenshotGrid, text, flags=re.M)
 
 
 # source code of the main file at the end of the page (EXAMPLE_PATH = ../examples/), so the page about an

@@ -60,7 +60,8 @@ CONFIG_ULP_COPROC_RESERVE_MEM=4096
 ```
 
 `CONFIG_FREERTOS_HZ=1000` gives millisecond resolution to the timeouts used by FabGL, and running `app_main()`
-on CPU 1 keeps the application away from the core that generates the video signal.
+on CPU 1 keeps the application away from core 0, where WiFi, the drawing primitives and the sound interrupt run
+(see @ref tips_cores).
 The ULP settings are required by the PS/2 controller (at least 2112 bytes of ULP memory).
 
 Include the single header `fabgl.h` to access the whole library. All classes are in the `fabgl` namespace.

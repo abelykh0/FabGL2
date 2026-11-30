@@ -3,7 +3,15 @@
 A **multitasking, multi-session CP/M 3** compatible system. Up to 12 independent Z80 machines run at the same time,
 each one with its own screen, and you switch between them with the function keys. Every session runs a CP/M 3
 compatible BDOS and CCP reimplemented in C++, with files stored as normal files on the SD card or on the internal
-flash (SPIFFS). Watch it on [YouTube](https://www.youtube.com/watch?v=3UevsxMQZ5w).
+flash (SPIFFS).
+
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![System information (info command) of the first session](screenshots/multitaskingcpm_1.webp)<br>System information (info command) of the first session | ![The built-in commands (help)](screenshots/multitaskingcpm_2.webp)<br>The built-in commands (help) |
+| ![End of the command list and the directories of drive A](screenshots/multitaskingcpm_3.webp)<br>End of the command list and the directories of drive A | ![GORILLA.BAS, one of the included games](screenshots/multitaskingcpm_4.webp)<br>GORILLA.BAS, one of the included games |
+| ![GORILLA.BAS: the game](screenshots/multitaskingcpm_5.webp)<br>GORILLA.BAS: the game |  |
 
 ## Getting started
 

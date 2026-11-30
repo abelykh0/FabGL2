@@ -6,6 +6,12 @@ manages files and directories and **downloads files from the Internet** (HTTP an
 The window (400x300, 16 colors, dark theme) contains the file browser on the left, the command buttons on the
 right and, at the bottom, the used/free space of the current drive and the WiFi status.
 
+## Screenshots
+
+| | |
+|:---:|:---:|
+| ![Root folder: the internal flash (SPIFFS) and the SD card](screenshots/filebrowser_1.webp)<br>Root folder: the internal flash (SPIFFS) and the SD card | ![Files on the SD card, with used and free space and the WiFi state](screenshots/filebrowser_2.webp)<br>Files on the SD card, with used and free space and the WiFi state |
+
 ## Usage
 
 The file browser root shows the available drives: `flash` (SPIFFS) and `SD` (SD card, if inserted). Double-click

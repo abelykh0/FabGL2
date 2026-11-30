@@ -1,0 +1,211 @@
+<section class="chapter">
+<h1>Video output</h1>
+
+<p class="lead">Every graphical application starts by creating a display controller and choosing a resolution.
+These two decisions set the number of colors, the memory left to the application and the CPU time spent on the
+video signal. This chapter helps you make them, and shows the special controllers for text, direct rendering and
+TV output.</p>
+
+<h2>Choosing a display controller</h2>
+
+<p>All the bitmapped controllers work with <code>Canvas</code>, the GUI and the terminal, so you can change your mind
+later by changing one line. Start from this guide:</p>
+
+<table>
+<thead><tr><th style="width:36%">If you need...</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td>Many colors at low resolution: games, emulators (320x200, 400x300, 512x384)</td><td><code>fabgl::VGAController</code> (64 colors, no CPU for the signal)</td></tr>
+<tr><td>A high resolution user interface or terminal (640x480 and more)</td><td><code>fabgl::VGA16Controller</code></td></tr>
+<tr><td>A high resolution interface with little memory (WiFi, HTTPS, Bluetooth)</td><td><code>fabgl::VGA4Controller</code> or <code>fabgl::VGA2Controller</code></td></tr>
+<tr><td>Text only, maximum free memory</td><td><code>fabgl::VGATextController</code> (80x25, with <code>Terminal</code>)</td></tr>
+<tr><td>Effects computed line by line, no frame buffer</td><td><code>fabgl::VGADirectController</code></td></tr>
+<tr><td>A TV with composite input</td><td><code>fabgl::CVBS16Controller</code></td></tr>
+</tbody>
+</table>
+
+<p>Only one display controller can be active at a time. Declare it as a global object, call <code>begin()</code> once
+and <code>setResolution()</code> to start the signal.</p>
+
+<h2>Pins</h2>
+
+<pre class="cpp">
+DisplayController.begin();               // 64 colors, default pins (TTGO VGA32)
+
+DisplayController.begin(GPIO_NUM_22, GPIO_NUM_21,      // red MSB, LSB
+                        GPIO_NUM_19, GPIO_NUM_18,      // green MSB, LSB
+                        GPIO_NUM_5,  GPIO_NUM_4,       // blue MSB, LSB
+                        GPIO_NUM_23, GPIO_NUM_15);     // HSync, VSync
+
+DisplayController.begin(GPIO_NUM_22, GPIO_NUM_19, GPIO_NUM_5,      // 8 colors: one GPIO per color
+                        GPIO_NUM_23, GPIO_NUM_15);
+</pre>
+
+<h2>Resolutions and modelines</h2>
+
+<p><code>fabglconf.h</code> defines many ready-made modelines. Some common ones:</p>
+
+<table class="compact">
+<thead><tr><th>Modeline</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td><code>VGA_320x200_75Hz</code>, <code>VGA_320x240_60Hz</code></td><td>Games with <code>VGAController</code>, double buffering</td></tr>
+<tr><td><code>VGA_400x300_60Hz</code>, <code>VGA_512x384_60Hz</code></td><td>64-color interfaces, emulators</td></tr>
+<tr><td><code>VGA_640x350_70Hz</code>, <code>VGA_640x400_70Hz</code></td><td>Terminals, retro computers (EGA-like)</td></tr>
+<tr><td><code>VGA_640x480_60Hz</code>, <code>VESA_640x480_75Hz</code></td><td>The universal mode: every monitor accepts it</td></tr>
+<tr><td><code>VGA_720x348_73Hz</code></td><td>Hercules graphics</td></tr>
+<tr><td><code>SVGA_800x600_56Hz</code>, <code>SVGA_1024x768_60Hz</code>, <code>SVGA_1280x768_50Hz</code></td><td>High resolution with 2-4 colors</td></tr>
+</tbody>
+</table>
+
+<p>A modeline can also be written by hand, in the Linux XFree86 format:</p>
+
+<pre class="cpp">
+DisplayController.setResolution(VGA_640x480_60Hz);
+DisplayController.setResolution("\"640x480@60Hz\" 25.175 640 656 752 800 480 490 492 525 -HSync -VSync");
+</pre>
+
+<h3>The viewport</h3>
+
+<p>The full signature is <code>setResolution(modeline, viewPortWidth, viewPortHeight, doubleBuffered)</code>. The
+viewport is the drawable area: it can be smaller than the resolution, centered in it. The monitor still receives the
+standard timings (and shows black borders), but the frame buffer is smaller. The Synth example uses it to fit a
+640x400 viewport in a 640x480 mode and save 20 KB:</p>
+
+<pre class="cpp">
+DisplayController.setResolution(VGA_640x480_60Hz, 640, 400);
+</pre>
+
+<h3>Check what you got</h3>
+
+<p>When memory is short, the library allocates fewer lines instead of failing. Always check in development:</p>
+
+<pre class="cpp">
+DisplayController.setResolution(VGA_640x480_60Hz);
+printf("viewport %d x %d\n", DisplayController.getViewPortWidth(), DisplayController.getViewPortHeight());
+</pre>
+
+<h3>Centering the picture</h3>
+
+<p>Monitors differ in how they position the picture. <code>moveScreen(dx, dy)</code> and
+<code>shrinkScreen(dx, dy)</code> adjust it at run time; the ModelineStudio example finds the right values
+interactively and prints the resulting modeline.</p>
+
+<h2>Colors and palettes</h2>
+
+<p>Colors are given as <code>RGB888</code> values (8 bits per channel) or with the <code>Color</code> enumeration of
+the 16 classic colors. The VGA output has 2 bits per channel (64 colors): an RGB888 color is mapped to the nearest
+available one, so <code>RGB888(255, 128, 0)</code> becomes orange <code>(255, 170, 0)</code>. When you design a color
+scheme, use the values 0, 85, 170 and 255 for each channel to get exactly what you see on the screen.</p>
+
+<p>The palette-based controllers (VGA2/4/8/16 and CVBS16) have a palette of 2, 4, 8 or 16 entries, each one a color of the
+64. By default the VGA16Controller palette contains the 16 classic colors. You can reprogram it:</p>
+
+<pre class="cpp">
+// slot 1 (by default Color::Red) becomes a dark orange: everything drawn with Color::Red changes color
+DisplayController.setPaletteItem(1, RGB888(170, 85, 0));
+</pre>
+
+<p>Changing a palette entry changes all the pixels that use it immediately, without redrawing: a classic technique for
+fades and color cycling. When the palette is reprogrammed, select a slot by drawing with the original color of that slot
+(<code>RGB888((Color) slot)</code>), because the canvas maps colors to slots through the default palette.</p>
+
+<h2>Double buffering</h2>
+
+<p>With double buffering the controller allocates two frame buffers: you draw on the hidden one and show it at once
+with <code>swapBuffers()</code>, at the next vertical retrace. It is the right technique when the whole picture changes
+every frame (3D, many moving objects); it doubles the memory, so it is practical only at low resolutions.</p>
+
+<pre class="cpp">
+fabgl::VGAController DisplayController;
+
+DisplayController.begin();
+DisplayController.setResolution(VGA_320x200_75Hz, -1, -1, true);      // double buffered
+
+Canvas cv(&DisplayController);
+float angle = 0;
+while (true) {
+  cv.setBrushColor(Color::Black);
+  cv.clear();
+  for (int i = 0; i < 12; ++i) {
+    float a = angle + i * 0.5236f;
+    cv.setPenColor(RGB888(255, 85 * (i % 4), 170));
+    cv.drawLine(160, 100, 160 + 90 * cosf(a), 100 + 90 * sinf(a));
+  }
+  cv.swapBuffers();                                                    // show the new frame
+  angle += 0.05f;
+}
+</pre>
+
+<h2>Text mode</h2>
+
+<p><code>VGATextController</code> generates an 80x25 text screen (640x480, 16 colors) from a character map, with
+less than 50 KB of memory in total. It does not support <code>Canvas</code>; it is used with <code>Terminal</code>:</p>
+
+<pre class="cpp">
+fabgl::VGATextController DisplayController;
+fabgl::Terminal          Terminal;
+
+DisplayController.begin();
+DisplayController.setResolution();
+Terminal.begin(&DisplayController);
+Terminal.write("Hello from the text mode\r\n");
+</pre>
+
+<p>It is the best choice for network shells and terminals that need all the memory for WiFi and TLS.</p>
+
+<h2>Direct scanline rendering</h2>
+
+<p><code>VGADirectController</code> has no frame buffer. A callback, running in an interrupt, fills each group of
+scanlines just before they are sent to the monitor. Memory use is minimal and you can produce effects impossible with a
+frame buffer (raster bars, per-line scrolling, racing game roads), but the callback must be fast: it has a few
+microseconds per line.</p>
+
+<pre class="cpp long">
+fabgl::VGADirectController DisplayController;
+volatile int boxX = 100, boxY = 100;
+
+void IRAM_ATTR drawScanline(void * arg, uint8_t * dest, int scanLine)
+{
+  auto background = DisplayController.createRawPixel(RGB222(0, 0, 2));    // dark blue
+  auto box        = DisplayController.createRawPixel(RGB222(3, 1, 0));    // orange
+  int  width      = DisplayController.getScreenWidth();
+
+  // the callback receives 2 lines at a time (see setScanlinesPerCallBack())
+  for (int i = 0; i < 2; ++i, ++scanLine, dest += width) {
+    memset(dest, background, width);
+    if (scanLine >= boxY && scanLine < boxY + 40)
+      for (int x = boxX; x < boxX + 40; ++x)
+        VGA_PIXELINROW(dest, x) = box;
+  }
+}
+
+extern "C" void app_main()
+{
+  DisplayController.begin();
+  DisplayController.setScanlinesPerCallBack(2);
+  DisplayController.setDrawScanlineCallback(drawScanline);
+  DisplayController.setResolution(VGA_640x480_60Hz);
+}
+</pre>
+
+<p>Rules for the callback: put it in IRAM (<code>IRAM_ATTR</code>), use only data in internal RAM, no floating
+point, no blocking calls. Pixels in a line are stored in a special order: write them with
+<code>VGA_PIXELINROW()</code>. The DirectVGA and DirectVGA_ElMuro examples show how to synchronize the application
+with the frame (a task notification sent by the callback after the last line).</p>
+
+<h2>Composite video</h2>
+
+<p><code>CVBS16Controller</code> produces a color PAL or NTSC signal on GPIO 25, with 16 colors from a palette. Everything
+else (Canvas, GUI, terminal) works as with VGA:</p>
+
+<pre class="cpp">
+fabgl::CVBS16Controller DisplayController;
+
+DisplayController.begin(GPIO_NUM_25);
+DisplayController.setResolution("P-PAL-B");        // or "I-PAL-B", "P-NTSC-M", "I-NTSC-M", "P-PAL-B-WIDE"...
+</pre>
+
+<p>"P" modes are progressive (a stable picture with fewer lines), "I" modes interlaced (twice the lines, with the
+characteristic flicker of TV pictures). The "-WIDE" variants use more horizontal pixels. Since the DAC on GPIO 25 is
+busy, the <code>SoundGenerator</code> automatically switches to sigma-delta modulation on GPIO 23.</p>
+
+</section>

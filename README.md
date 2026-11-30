@@ -1,16 +1,41 @@
 # FabGL2
 
-**Graphics, audio, input and terminal library for the ESP32, as a native ESP-IDF component**
+**Graphics, audio, GUI and retro-computing library for the ESP32, as a native ESP-IDF component**
 
-FabGL2 turns an ESP32 into a complete retro-computing and embedded-UI platform: VGA and PAL/NTSC composite video output, PS/2 keyboard and mouse input, a multi-channel sound engine, a windowed graphical user interface, a sprite and game engine, an ANSI/VT terminal and CPU emulators.
+[![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.1%2B-E7352C)](https://github.com/espressif/esp-idf)
+[![Target](https://img.shields.io/badge/target-ESP32-2E8B57)](#hardware)
+[![License](https://img.shields.io/badge/license-GPL%20v3-1F6FEB)](#license)
+[![Docs](https://img.shields.io/badge/docs-fabglib.org-F28C28)](https://www.fabglib.org)
+
+**[Documentation](https://www.fabglib.org)** &nbsp;·&nbsp; **[Tutorial (PDF)](docs/tutorial/FabGL2_Tutorial.pdf)** &nbsp;·&nbsp; **[Screenshots](#screenshots)** &nbsp;·&nbsp; **[Examples](#examples)** &nbsp;·&nbsp; **[Quick start](#using-fabgl2-in-your-project)** &nbsp;·&nbsp; **[Migrating from FabGL 1.x](docs/MIGRATION.md)**
+
+FabGL2 turns an ESP32 into a complete retro-computing and embedded-UI platform: VGA and PAL/NTSC composite video output, PS/2 keyboard and mouse input, a multi-channel sound engine with a polyphonic synthesizer and a drum machine, a windowed graphical user interface, a sprite and game engine, an ANSI/VT terminal and CPU emulators (8080, Z80, 6502, 8086).
 
 FabGL2 is the successor of FabGL 1.x. It is a pure [ESP-IDF](https://github.com/espressif/esp-idf) component, requires **ESP-IDF v6.1 or newer** and no longer depends on Arduino.
 
-- **API documentation and user guide:** [www.fabglib.org](http://www.fabglib.org) (sources of the guide in [docs/guide](docs/guide))
-- **Demos and tutorials:** [YouTube channel](https://www.youtube.com/user/fdivitto/videos)
+- **API documentation and user guide:** [www.fabglib.org](https://www.fabglib.org) (sources of the guide in [docs/guide](docs/guide))
+- **Tutorial (PDF):** [FabGL2 Tutorial](docs/tutorial/FabGL2_Tutorial.pdf): installation on macOS, Windows and Linux, a tour of the library and of the examples, complete applications step by step (sources in [docs/tutorial](docs/tutorial), built by `tools/build_tutorial.py`)
 - **Migrating from FabGL 1.x:** [docs/MIGRATION.md](docs/MIGRATION.md)
 
 You can support the development by purchasing the [ESP32-SBC-FabGL](https://www.olimex.com/Products/Retro-Computers/ESP32-SBC-FabGL/open-source-hardware) board from Olimex.
+
+
+## Screenshots
+
+All the pictures are taken from the examples included in this repository, running on a TTGO VGA32 board (click a picture to open its example).
+
+| | |
+|:---:|:---:|
+| [![FabGL Synth: 8-voice polyphonic synthesizer with resonant filter, arpeggiator and BLE-MIDI](examples/VGA/Synth/screenshots/synth_2.webp)](examples/VGA/Synth)<br>**FabGL Synth**: 8-voice polyphonic synthesizer with resonant filter, arpeggiator and BLE-MIDI | [![FabGL Drum: drum machine with 32 step sequencer, song mode and 8 kits](examples/VGA/DrumMachine/screenshots/drummachine_1.webp)](examples/VGA/DrumMachine)<br>**FabGL Drum**: drum machine with 32 step sequencer, song mode and 8 kits |
+
+| | |
+|:---:|:---:|
+| [![IBM PC/XT emulator: Windows 3.0](examples/VGA/PCEmulator/screenshots/pcemulator_4.webp)](examples/VGA/PCEmulator)<br>IBM PC/XT emulator: Windows 3.0 | [![IBM PC/XT emulator: the launcher](examples/VGA/PCEmulator/screenshots/pcemulator_1.webp)](examples/VGA/PCEmulator)<br>IBM PC/XT emulator: the launcher |
+| [![IBM PC/XT emulator: GEOS 2.0](examples/VGA/PCEmulator/screenshots/pcemulator_6.webp)](examples/VGA/PCEmulator)<br>IBM PC/XT emulator: GEOS 2.0 | [![IBM PC/XT emulator: Flight Simulator in CGA](examples/VGA/PCEmulator/screenshots/pcemulator_7.webp)](examples/VGA/PCEmulator)<br>IBM PC/XT emulator: Flight Simulator in CGA |
+| [![Commodore VIC-20 emulator: configuration screen](examples/VGA/VIC20/screenshots/vic20_1.webp)](examples/VGA/VIC20)<br>Commodore VIC-20 emulator: configuration screen | [![Commodore VIC-20 emulator: Popeye](examples/VGA/VIC20/screenshots/vic20_2.webp)](examples/VGA/VIC20)<br>Commodore VIC-20 emulator: Popeye |
+| [![Graphical user interface with the dark theme](examples/VGA/GraphicalUserInterface/screenshots/graphicaluserinterface_3.webp)](examples/VGA/GraphicalUserInterface)<br>Graphical user interface with the dark theme | [![Standard GUI controls](examples/VGA/GraphicalUserInterface/screenshots/graphicaluserinterface_2.webp)](examples/VGA/GraphicalUserInterface)<br>Standard GUI controls |
+| [![Multitasking CP/M 3: GORILLA.BAS](examples/VGA/MultitaskingCPM/screenshots/multitaskingcpm_5.webp)](examples/VGA/MultitaskingCPM)<br>Multitasking CP/M 3: GORILLA.BAS | [![Altair 8800 emulator running CP/M 2.2](examples/VGA/Altair8800/screenshots/altair8800_3.webp)](examples/VGA/Altair8800)<br>Altair 8800 emulator running CP/M 2.2 |
+| [![Serial VT/ANSI terminal: configuration dialog](examples/VGA/AnsiTerminal/screenshots/ansiterminal_2.webp)](examples/VGA/AnsiTerminal)<br>Serial VT/ANSI terminal: configuration dialog | [![Terminal colors, styles and graphics](examples/VGA/SimpleTerminalOut/screenshots/simpleterminalout_2.webp)](examples/VGA/SimpleTerminalOut)<br>Terminal colors, styles and graphics |
 
 
 ## Features
@@ -219,6 +244,13 @@ tools/build_docs.sh -s       # then preview it on http://localhost:8000
 
 The content of `docs/html` is the www.fabglib.org site.
 
+The tutorial PDF (`docs/tutorial/FabGL2_Tutorial.pdf`, copied into the site by Doxygen) is generated from the HTML
+chapters in `docs/tutorial/src` with Google Chrome and poppler (on macOS: `brew install poppler imagemagick`):
+
+```
+tools/build_tutorial.py      # run it before tools/build_docs.sh
+```
+
 
 ## License
 
@@ -229,72 +261,6 @@ Copyright (c) 2019-2026 Fabrizio Di Vittorio. All rights reserved.
 FabGL2 is released under the GNU General Public License v3 (GPL v3). For a commercial license, please contact fdivitto2013@gmail.com.
 
 **Please do not remove the copyright notice or the name of the original author from the FabGL examples (e.g. from screens and dialogs), including in derived works based on the examples.**
-
-
-## Videos
-
-Click an image to watch the video.
-
-### IBM PC Emulator
-
-[![Video](https://img.youtube.com/vi/3I1U2nEoxIQ/hqdefault.jpg)](https://www.youtube.com/watch?v=3I1U2nEoxIQ "")
-
-### Space Invaders Example
-
-[![Video](https://img.youtube.com/vi/LL8J7tjxeXA/hqdefault.jpg)](https://www.youtube.com/watch?v=LL8J7tjxeXA "")
-
-
-### Serial Terminal escape sequences for graphics and sound
-
-[![Video](https://img.youtube.com/vi/1TjPOSc_RaI/hqdefault.jpg)](https://www.youtube.com/watch?v=1TjPOSc_RaI "")
-
-### Serial Terminal for MBC2 Z80 Board
-
-[![Video](https://img.youtube.com/vi/Ww_pH_ZOLqU/hqdefault.jpg)](https://www.youtube.com/watch?v=Ww_pH_ZOLqU "")
-
-### Graphical User Interface - GUI
-
-[![Video](https://img.youtube.com/vi/84ytGdiOih0/hqdefault.jpg)](https://www.youtube.com/watch?v=84ytGdiOih0 "")
-
-### Sound Engine
-
-[![Video](https://img.youtube.com/vi/RQtKFgU7OYI/hqdefault.jpg)](https://www.youtube.com/watch?v=RQtKFgU7OYI "")
-
-### Altair 8800 emulator - CP/M text games
-
-[![Video](https://img.youtube.com/vi/y0opVifEyS8/hqdefault.jpg)](https://www.youtube.com/watch?v=y0opVifEyS8 "")
-
-### Commodore VIC20 emulator
-
-[![Video](https://img.youtube.com/vi/ZW427HVWYys/hqdefault.jpg)](https://www.youtube.com/watch?v=ZW427HVWYys "")
-
-### Simple Terminal Out Example
-
-[![Video](https://img.youtube.com/vi/AmXN0SIRqqU/hqdefault.jpg)](https://www.youtube.com/watch?v=AmXN0SIRqqU "")
-
-### Network Terminal Example
-
-[![Video](https://img.youtube.com/vi/n5c27-y5tm4/hqdefault.jpg)](https://www.youtube.com/watch?v=n5c27-y5tm4 "")
-
-### Modeline Studio Example
-
-[![Video](https://img.youtube.com/vi/Urp0rPukjzE/hqdefault.jpg)](https://www.youtube.com/watch?v=Urp0rPukjzE "")
-
-### Loopback Terminal Example
-
-[![Video](https://img.youtube.com/vi/hQhU5hgWdcU/hqdefault.jpg)](https://www.youtube.com/watch?v=hQhU5hgWdcU "")
-
-### Double Buffering Example
-
-[![Video](https://img.youtube.com/vi/TRQcIiWQCJw/hqdefault.jpg)](https://www.youtube.com/watch?v=TRQcIiWQCJw "")
-
-### Collision Detection Example
-
-[![Video](https://img.youtube.com/vi/q3OPSq4HhDE/hqdefault.jpg)](https://www.youtube.com/watch?v=q3OPSq4HhDE "")
-
-### Multitasking CP/M Plus Example
-
-[![Video](https://img.youtube.com/vi/3UevsxMQZ5w/hqdefault.jpg)](https://www.youtube.com/watch?v=3UevsxMQZ5w "")
 
 
 [Donations]: https://github.com/fdivitto/FabGL/wiki/Donations

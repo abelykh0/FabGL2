@@ -1,0 +1,392 @@
+<section class="chapter">
+<h1>Graphical user interfaces</h1>
+
+<p class="lead">FabGL2 contains a complete windowing system: overlapping windows, mouse and keyboard focus, dozens of
+controls, timers, dialogs, styles and a ready-made dark theme. This chapter starts with the one-line dialogs of
+InputBox, then builds a real application with uiApp step by step, and ends with styling, custom controls and
+multitasking.</p>
+
+<h2>Two levels: InputBox and uiApp</h2>
+
+<ul>
+  <li><b>InputBox</b> shows ready-made modal dialogs: a message, a text input, a menu, a list selection, a progress
+    bar, a file selector. Each one is a function call that returns the user's answer. No event handling, no layout:
+    ideal for configuration screens and simple tools.</li>
+  <li><b>uiApp</b> is the base of full GUI applications: windows the user can move and resize, controls connected to
+    your code through events, an event loop.</li>
+</ul>
+
+<h2>Quick dialogs with InputBox</h2>
+
+<pre class="cpp">
+fabgl::PS2Controller PS2Controller;
+InputBox             ib;
+
+extern "C" void app_main()
+{
+  PS2Controller.begin(PS2Preset::KeyboardPort0_MousePort1, KbdMode::GenerateVirtualKeys);
+
+  ib.begin(VGA_640x480_60Hz, 500, 400, 4);      // creates its own 4-color display, 500x400 viewport
+
+  char name[32] = "";
+  if (ib.textInput("Setup", "Your name", name, sizeof(name) - 1) == InputResult::Enter) {
+    int choice = ib.select("Setup", "Favorite color", "Red;Green;Blue");
+    ib.messageFmt("Setup", nullptr, "OK", "Hello %s, you chose %d", name, choice);
+  }
+
+  int action = ib.menu("Main menu", "Choose an action", "Download;Exit");   // index of the chosen item, -1 if canceled
+
+  if (action == 0) {
+    ib.progressBox("Downloading", "Abort", true, 300, [&](fabgl::ProgressForm * form) {
+      for (int i = 0; i <= 100; ++i) {
+        if (!form->update(i, "Block %d of 100", i))
+          break;                                 // the user pressed Abort
+        vTaskDelay(pdMS_TO_TICKS(30));
+      }
+    });
+  }
+
+  ib.end();
+}
+</pre>
+
+<p>InputBox can also run on an existing display controller (<code>ib.begin(&amp;DisplayController)</code>), and
+<code>onInitApp</code> lets you apply a theme to its dialogs. The InputBox example shows all the dialogs, including the
+file and folder browsers and a WiFi setup wizard.</p>
+
+<h2>The structure of a uiApp application</h2>
+
+<p>An application is a class derived from <code>uiApp</code>. It builds its interface in <code>init()</code> and is
+started with <code>run()</code>, which executes the event loop:</p>
+
+<pre class="cpp">
+fabgl::VGA16Controller DisplayController;
+fabgl::PS2Controller   PS2Controller;
+
+class HelloApp : public uiApp {
+  void init() override
+  {
+    auto frame  = new uiFrame(rootWindow(), "Hello", Point(100, 100), Size(300, 150));
+    auto label  = new uiLabel(frame, "Press the button", Point(20, 40));
+    auto button = new uiButton(frame, "Click me", Point(20, 80), Size(100, 26));
+    button->onClick = [=]() {
+      label->setText("Clicked!");
+      label->update();
+    };
+  }
+} app;
+
+extern "C" void app_main()
+{
+  PS2Controller.begin(PS2Preset::KeyboardPort0_MousePort1, KbdMode::GenerateVirtualKeys);
+  DisplayController.begin();
+  DisplayController.setResolution(VGA_640x480_60Hz);
+  app.run(&DisplayController);              // returns when quit() is called
+}
+</pre>
+
+<p>Fundamental rules:</p>
+
+<ul>
+  <li><b>Windows and controls are created with <code>new</code> and belong to their parent.</b> They are destroyed with
+    the parent or when the application ends: never <code>delete</code> them (to remove one at run time, use
+    <code>destroyWindow()</code>).</li>
+  <li>Every window has a parent. The <b>root window</b> covers the screen (it is the desktop); <b>frames</b>
+    (<code>uiFrame</code>) are the movable windows with a title bar; controls live inside frames.</li>
+  <li><b>Positions are relative to the parent.</b> In a frame, (0, 0) is the top-left corner of its border: use
+    <code>clientPos()</code> to place controls below the title bar, so the layout keeps working when the theme changes
+    the title height or the border size.</li>
+  <li><code>run()</code> executes the event loop in the calling task; <code>runAsync()</code> starts it in a new task.</li>
+</ul>
+
+<h2>The controls</h2>
+
+<table class="compact">
+<thead><tr><th style="width:30%">Control</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>uiLabel</code>, <code>uiStaticLabel</code></td><td>Text</td></tr>
+<tr><td><code>uiButton</code></td><td>Push button, or a switch with two states (<code>uiButtonKind::Switch</code>)</td></tr>
+<tr><td><code>uiTextEdit</code></td><td>Single line text input</td></tr>
+<tr><td><code>uiCheckBox</code></td><td>Check box or radio button (with a group index)</td></tr>
+<tr><td><code>uiListBox</code>, <code>uiColorListBox</code>, <code>uiFileBrowser</code></td><td>Lists: items, colors, files and folders</td></tr>
+<tr><td><code>uiComboBox</code>, <code>uiColorComboBox</code>, <code>uiSplitButton</code></td><td>Drop-down lists and a button with a menu</td></tr>
+<tr><td><code>uiSlider</code>, <code>uiScrollBar</code>, <code>uiProgressBar</code></td><td>Values and progress</td></tr>
+<tr><td><code>uiPanel</code>, <code>uiPaintBox</code>, <code>uiImage</code></td><td>Containers, custom drawing, bitmaps</td></tr>
+<tr><td><code>uiSimpleMenu</code></td><td>A list of commands</td></tr>
+<tr><td><code>uiKnob</code>, <code>uiToggleSwitch</code>, <code>uiStepper</code>, <code>uiTileSelector</code></td><td>Instrument-style controls</td></tr>
+<tr><td><code>uiLevelBar</code>, <code>uiLedBar</code>, <code>uiGraph</code></td><td>Meters, leds and plots</td></tr>
+<tr><td><code>uiPianoKeyboard</code>, <code>uiFader</code>, <code>uiPad</code>, <code>uiSegmentDisplay</code>, <code>uiStepGrid</code></td><td>Music controls: piano, mixer faders, pads, seven segment displays, step sequencer grid</td></tr>
+</tbody>
+</table>
+
+<h2>Events</h2>
+
+<p>Controls notify the application through <b>delegates</b>: public members to which you assign a function or a
+lambda. The most common:</p>
+
+<table class="compact">
+<thead><tr><th style="width:26%">Delegate</th><th>Called when</th></tr></thead>
+<tbody>
+<tr><td><code>onClick</code></td><td>a button, check box, label or list is clicked (or activated with the keyboard)</td></tr>
+<tr><td><code>onChange</code></td><td>the value of an edit, check box, slider, combo box, list, knob, switch... changes</td></tr>
+<tr><td><code>onSelect</code></td><td>an item of a menu or split button is chosen</td></tr>
+<tr><td><code>onKeyDown</code>, <code>onKeyUp</code></td><td>a key is pressed or released while the frame is active</td></tr>
+<tr><td><code>onPaint</code></td><td>a frame or a paint box must be redrawn</td></tr>
+<tr><td><code>onTimer</code></td><td>a timer created with <code>setTimer()</code> expires</td></tr>
+<tr><td><code>onShow</code>, <code>onHide</code>, <code>onResize</code></td><td>a frame is shown, hidden or resized</td></tr>
+</tbody>
+</table>
+
+<p>Event handlers run in the GUI task: inside them you can freely create, change and destroy windows.</p>
+
+<h2>A complete application: Lamp controller</h2>
+
+<p>Let's build an application that controls an imaginary lamp: a power switch, a brightness slider, a color
+selector, a live preview drawn by the application, a load meter updated by a timer, and two buttons with message
+boxes. It uses the dark theme of the library.</p>
+
+<figure class="shot w70"><img src="examples/VGA/GraphicalUserInterface/screenshots/graphicaluserinterface_2.webp"><figcaption>The
+dark theme: the Lamp controller uses the same look as the GraphicalUserInterface example</figcaption></figure>
+
+<h3>Step 1: the application and the theme</h3>
+
+<pre class="cpp">
+#include "fabgl.h"
+
+fabgl::VGA16Controller DisplayController;
+fabgl::PS2Controller   PS2Controller;
+fabgl::uiDarkTheme     theme;                    // orange accent; also Cyan, Violet, Green
+
+class LampApp : public uiApp {
+
+  uiToggleSwitch * power;
+  uiSlider *       brightness;
+  uiComboBox *     color;
+  uiPaintBox *     preview;
+  uiLevelBar *     load;
+  uiLabel *        status;
+
+  void init() override
+  {
+    theme.apply(this);                           // style of every control, message boxes, desktop
+    buildInterface();
+    updateStatus();
+  }
+</pre>
+
+<p><code>theme.apply()</code> installs the theme as the style of the application: every control created afterwards
+gets the theme look according to its type, without further code.</p>
+
+<h3>Step 2: the layout</h3>
+
+<pre class="cpp long">
+  void buildInterface()
+  {
+    auto frame = new uiFrame(rootWindow(), "Lamp controller", Point(80, 60), Size(480, 340));
+    frame->frameProps().resizeable = false;
+    Point c = frame->clientPos();                // top-left corner below the title bar
+
+    new uiLabel(frame, "Power", Point(c.X + 12, c.Y + 16));
+    power = new uiToggleSwitch(frame, Point(c.X + 110, c.Y + 12), Size(52, 24), true);
+
+    new uiLabel(frame, "Brightness", Point(c.X + 12, c.Y + 56));
+    brightness = new uiSlider(frame, Point(c.X + 110, c.Y + 52), Size(180, 24), uiOrientation::Horizontal);
+    brightness->setup(0, 100, 10);               // min, max, ticks every 10
+    brightness->setPosition(80);
+
+    new uiLabel(frame, "Color", Point(c.X + 12, c.Y + 96));
+    color = new uiComboBox(frame, Point(c.X + 110, c.Y + 92), Size(180, 24), 90);
+    color->items().appendSepList("Warm white;Red;Green;Blue", ';');
+    color->selectItem(0);
+
+    preview = new uiPaintBox(frame, Point(c.X + 316, c.Y + 12), Size(144, 144));
+    preview->onPaint = [&](Rect const & r) { paintPreview(r); };
+
+    new uiLabel(frame, "Load", Point(c.X + 12, c.Y + 180));
+    load = new uiLevelBar(frame, Point(c.X + 110, c.Y + 176), Size(350, 22));
+
+    status = new uiLabel(frame, "", Point(c.X + 12, c.Y + 220), Size(448, 20));
+
+    auto about = new uiButton(frame, "About", Point(c.X + 260, c.Y + 256), Size(96, 28));
+    auto reset = new uiButton(frame, "Reset", Point(c.X + 364, c.Y + 256), Size(96, 28));
+</pre>
+
+<h3>Step 3: connecting the events</h3>
+
+<pre class="cpp">
+    power->onChange      = [&]() { updateStatus(); };
+    brightness->onChange = [&]() { updateStatus(); };
+    color->onChange      = [&]() { updateStatus(); };
+
+    about->onClick = [&]() {
+      messageBox("About", "Lamp controller - FabGL2 tutorial", "OK", nullptr, nullptr, uiMessageBoxIcon::Info);
+    };
+
+    reset->onClick = [&]() {
+      if (messageBox("Reset", "Restore the default settings?", "Yes", "No") == uiMessageBoxResult::Button1) {
+        power->setChecked(true);
+        brightness->setPosition(80);
+        color->selectItem(0);
+        updateStatus();
+      }
+    };
+
+    // the load meter is refreshed every 200 ms
+    setTimer(frame, 200);
+    frame->onTimer = [&](uiTimerHandle timer) {
+      load->setPosition(power->checked() ? brightness->position() * 8 / 10 + rand() % 20 : 0);
+    };
+  }
+</pre>
+
+<h3>Step 4: custom painting and updates</h3>
+
+<pre class="cpp">
+  RGB888 lampColor()
+  {
+    static const RGB888 colors[] = { RGB888(255, 170, 85), RGB888(255, 0, 0), RGB888(0, 255, 0), RGB888(0, 85, 255) };
+    return power->checked() && brightness->position() > 10 ? colors[color->selectedItem()] : RGB888(85, 85, 85);
+  }
+
+  void paintPreview(Rect const & r)
+  {
+    auto cv = preview->canvas();
+    int  cx = (r.X1 + r.X2) / 2, cy = (r.Y1 + r.Y2) / 2;
+    int  d  = 40 + brightness->position() * 6 / 10;          // the glow grows with the brightness
+    cv->setBrushColor(RGB888(0, 0, 0));
+    cv->fillRectangle(r);
+    cv->setBrushColor(lampColor());
+    cv->fillEllipse(cx, cy, d, d);
+  }
+
+  void updateStatus()
+  {
+    status->setTextFmt("Lamp %s, brightness %d%%, %s", power->checked() ? "on" : "off",
+                       brightness->position(), color->text());
+    preview->repaint();
+  }
+
+} app;
+</pre>
+
+<h3>Step 5: starting the application</h3>
+
+<pre class="cpp">
+extern "C" void app_main()
+{
+  PS2Controller.begin(PS2Preset::KeyboardPort0_MousePort1, KbdMode::GenerateVirtualKeys);
+
+  DisplayController.begin();
+  DisplayController.setResolution(VGA_640x480_60Hz);
+  theme.setupPalette(&DisplayController);     // the theme colors, before the windows are created
+
+  app.run(&DisplayController);
+}
+</pre>
+
+<p>The application is complete: the mouse drives every control, <kbd>Tab</kbd> moves the focus, the frame can be moved
+by its title bar, and the timer keeps the meter alive.</p>
+
+<h2>Repainting</h2>
+
+<p>Changing a property does not always redraw the control. After changing a label call <code>update()</code> (it
+also recalculates the size); for other controls call <code>repaint()</code>. Methods like <code>setPosition()</code>,
+<code>setChecked()</code> and <code>setTextFmt()</code> repaint by themselves. Repainting is queued and done by the
+GUI task, so calling <code>repaint()</code> several times in a row costs one paint.</p>
+
+<div class="warn"><p>Never do slow work (file access, network, long computations) inside a paint handler: the screen
+would show the control erased for a while. Prepare the data before, and paint only from memory.</p></div>
+
+<h2>Timers, dialogs and modal windows</h2>
+
+<pre class="cpp">
+auto t = setTimer(frame, 1000);          // frame->onTimer every second
+killTimer(t);
+
+// built-in dialogs
+messageBox("Title", "Text", "OK", "Cancel", nullptr, uiMessageBoxIcon::Warning);
+char name[32] = "";
+inputBox("Rename", "New name", name, sizeof(name) - 1, "OK", "Cancel");
+
+// a custom modal window
+auto dlg = new uiFrame(rootWindow(), "Question", UIWINDOW_PARENTCENTER, Size(220, 110), false);
+auto ok  = new uiButton(dlg, "OK", Point(80, 70), Size(60, 24));
+ok->onClick = [=]() { dlg->exitModal(1); };
+int result = showModalWindow(dlg);       // the value passed to exitModal()
+destroyWindow(dlg);
+</pre>
+
+<p>A modal window blocks the rest of the interface until it is closed, while the event loop keeps running (timers
+and repaints continue).</p>
+
+<h2>Styles and themes</h2>
+
+<p>Every control has style structures that can be changed directly: <code>frameStyle()</code>,
+<code>windowStyle()</code>, <code>buttonStyle()</code>, <code>labelStyle()</code>... To style many controls consistently,
+derive from <code>uiStyle</code>, give each control a <b>style class</b> (the last constructor parameter) and set the
+style once with <code>setStyle()</code>:</p>
+
+<pre class="cpp">
+enum { STYLE_NONE, STYLE_BIGBUTTON };
+
+struct MyStyle : uiStyle {
+  void setStyle(uiObject * object, uint32_t styleClassID) override {
+    if (styleClassID == STYLE_BIGBUTTON) {
+      auto button = (uiButton *) object;
+      button->buttonStyle().backgroundColor = RGB888(0, 85, 170);
+      button->buttonStyle().textFont        = &fabgl::FONT_std_18;
+      button->windowStyle().cornerRadius    = 4;
+    }
+  }
+} myStyle;
+
+// in init()
+setStyle(&myStyle);
+new uiButton(frame, "Start", Point(10, 40), Size(120, 36), uiButtonKind::Button, true, STYLE_BIGBUTTON);
+</pre>
+
+<p>The dark theme (<code>uiDarkTheme</code>) is itself a <code>uiStyle</code>. It styles every control by type and
+offers style classes for variants: accent and flat buttons (<code>uiThemeStyle::ButtonAccent</code>,
+<code>ButtonFlat</code>), titles and dimmed labels (<code>LabelTitle</code>, <code>LabelDim</code>), cards, dialogs,
+popups and taskbars. <code>theme.ink()</code> returns its colors for your own painting. Designed for 16-color displays,
+it reprograms the palette with <code>setupPalette()</code>; it also supports 4-color displays.</p>
+
+<p>On paletted displays a custom theme can reprogram the palette too, as the Synth and DrumMachine examples do to
+get their hardware-like look with only 16 colors.</p>
+
+<h2>Talking to the GUI from other tasks</h2>
+
+<p>Only the GUI task may touch windows. When data comes from another task (a network download, a MIDI message, a
+sensor), post an event to a window; the window receives it in its <code>processEvent()</code>, in the GUI task:</p>
+
+<pre class="cpp">
+enum { DATA_READY = 1 };
+
+class MonitorFrame : public uiFrame {
+public:
+  MonitorFrame(uiWindow * parent) : uiFrame(parent, "Monitor", Point(10, 10), Size(300, 200)) { }
+
+  void processEvent(uiEvent * event) override
+  {
+    if (event->id == UIEVT_USER && event->params.user.code == DATA_READY)
+      showData(event->params.user.data);       // in the GUI task
+    else
+      uiFrame::processEvent(event);
+  }
+};
+
+// in another task
+uiEvent evt(monitorFrame, UIEVT_USER);
+evt.params.user.code = DATA_READY;
+evt.params.user.data = value;
+app.postEvent(&evt);                           // returns false if the event queue is full
+</pre>
+
+<h2>Custom controls</h2>
+
+<p>When no control fits, derive one from <code>uiControl</code> (or from the closest existing control), handle the
+events you need in <code>processEvent()</code> (<code>UIEVT_PAINT</code>, mouse and key events) and paint with
+<code>canvas()</code>. Many of the newer controls of the library (knob, fader, pad, step grid) were written this way:
+their sources in <code>fabui.cpp</code> are good templates.</p>
+
+</section>

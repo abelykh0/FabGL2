@@ -6,6 +6,12 @@ so you can try the terminal escape sequences without any host computer.
 At startup the screen (VGA text mode, 80x25) shows the screen and terminal size, the keyboard status and the
 free memory.
 
+## Screenshots
+
+| |
+|:---:|
+| ![Startup screen: what you type is sent back to the terminal](screenshots/loopbackterminal_1.webp)<br>Startup screen: what you type is sent back to the terminal |
+
 ## What it demonstrates
 
 - `fabgl::Terminal` in local mode (`Terminal.connectLocally()`, then `available()` / `read()` / `write()`)

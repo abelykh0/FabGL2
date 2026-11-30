@@ -1,7 +1,7 @@
 # SpaceInvaders
 
 A complete **arcade shoot-'em-up game** (320x200, 64 colors) with sprites, collision detection and sampled
-sounds. Watch it on [YouTube](https://www.youtube.com/watch?v=LL8J7tjxeXA).
+sounds.
 
 ## How to play
 

@@ -1,0 +1,104 @@
+<section class="chapter">
+<h1>Memory, performance and troubleshooting</h1>
+
+<p class="lead">An ESP32 application with VGA output uses its resources to the limit: internal RAM for the frame
+buffer, CPU time for the video and the sound, both cores for the system tasks. This last chapter collects the
+techniques to measure and tune them, and a list of symptoms with their usual causes.</p>
+
+<h2>Measuring memory</h2>
+
+<pre class="cpp">
+printf("free internal 8-bit RAM: %d\n", (int) heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
+printf("largest free block:      %d\n", (int) heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
+printf("minimum ever free:       %d\n", (int) heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
+printf("free PSRAM:              %d\n", (int) heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+</pre>
+
+<p>Use <code>MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL</code>: <code>MALLOC_CAP_INTERNAL</code> alone also counts tens of KB
+of IRAM that only allows 32-bit accesses and is useless for normal buffers. The <b>largest free block</b> matters as
+much as the total: a TLS connection or a large array needs contiguous memory. The <b>minimum ever free</b> shows how
+close the application came to running out, for example during a download.</p>
+
+<h2>Budgeting memory</h2>
+
+<table>
+<thead><tr><th style="width:40%">Consumer</th><th>Typical internal RAM</th></tr></thead>
+<tbody>
+<tr><td>Frame buffer, VGA16 640x480</td><td>150 KB (VGA4: 75 KB, VGA2: 40 KB, 640x400: 128 KB)</td></tr>
+<tr><td>Frame buffer, VGAController 320x200 (double buffered)</td><td>64 KB (128 KB)</td></tr>
+<tr><td>Primitive queue</td><td>about 11 bytes per entry (1024 entries by default)</td></tr>
+<tr><td>GUI application</td><td>a few KB per window, plus the event queue</td></tr>
+<tr><td>WiFi</td><td>several tens of KB, depending on the buffer settings</td></tr>
+<tr><td>TLS connection (HTTPS)</td><td>30-50 KB during the handshake</td></tr>
+<tr><td>Bluetooth LE (NimBLE)</td><td>about 60-80 KB, and it splits the RAM into smaller blocks</td></tr>
+</tbody>
+</table>
+
+<p>When the numbers don't add up:</p>
+<ul>
+  <li>use a controller with fewer colors, or a smaller viewport (<code>setResolution(mode, width, height)</code>);</li>
+  <li>avoid double buffering, or use it only at low resolution;</li>
+  <li>move big data to flash (<code>const</code> arrays) or to PSRAM (<code>heap_caps_malloc(size, MALLOC_CAP_SPIRAM)</code>);</li>
+  <li>reduce the WiFi, TLS and Bluetooth buffers in <code>sdkconfig.defaults</code> (Chapters 20 and 22);</li>
+  <li>start the memory-hungry subsystems in the right order: Bluetooth releases its Classic memory only before its
+    controller starts; the frame buffer takes what is free when <code>setResolution()</code> is called.</li>
+</ul>
+
+<h2>CPU time and cores</h2>
+
+<ul>
+  <li>Keep the application on core 1 (<code>CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y</code>) and the network stack on
+    core 0 (<code>CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y</code>).</li>
+  <li>Run long operations (downloads, file copies, heavy computations) in their own task, pinned to
+    <code>CoreUsage::quietCore()</code>, and let them report progress to the GUI with events.</li>
+  <li>A task that never blocks starves the idle task of its core and triggers the task watchdog: insert a
+    <code>vTaskDelay()</code>, or disable the idle check of that core in <code>sdkconfig.defaults</code>. Don't remove
+    the idle tasks from the watchdog in code.</li>
+  <li>Measure before optimizing: <code>esp_timer_get_time()</code> gives microseconds, the cycle counter
+    (<code>esp_cpu_get_cycle_count()</code>) clock cycles.</li>
+</ul>
+
+<h2>Smooth graphics</h2>
+
+<ul>
+  <li>Draw from one task only (the drawing state is shared).</li>
+  <li>Draw few large primitives rather than many small ones; group the primitives of a complete update between
+    <code>beginUpdate()</code> and <code>endUpdate()</code> when the intermediate state must not be seen.</li>
+  <li>In GUI applications, keep paint handlers fast and free of file or network access. For controls repainted very
+    often, <code>appProps().holdDrawingWhilePainting = true</code> makes each repaint appear in one frame.</li>
+  <li>For full-screen animations use double buffering; for moving objects over a still background use sprites.</li>
+</ul>
+
+<h2>Troubleshooting</h2>
+
+<table class="compact">
+<thead><tr><th style="width:32%">Symptom</th><th>What to check</th></tr></thead>
+<tbody>
+<tr><td>The monitor shows "out of range" or nothing</td><td>Try <code>VGA_640x480_60Hz</code> (every monitor accepts it); check the HSync and VSync GPIOs and the resistor network.</td></tr>
+<tr><td>Picture shifted or cut on one side</td><td><code>moveScreen()</code>, <code>shrinkScreen()</code>, or tune the modeline with ModelineStudio.</td></tr>
+<tr><td>The bottom of the screen is missing</td><td>Not enough memory for the frame buffer: check <code>getViewPortHeight()</code> and see "Budgeting memory".</td></tr>
+<tr><td>Flickering</td><td>WiFi or the TCP/IP task on the video core; primitives executed immediately (<code>enableBackgroundPrimitiveExecution(false)</code>); too many or too large sprites; slow paint handlers.</td></tr>
+<tr><td>Wrong or missing colors</td><td>A broken resistor or wire: the color bars of HardwareTest show which bit is missing.</td></tr>
+<tr><td>Keyboard or mouse not working</td><td>ULP options in <code>sdkconfig.defaults</code>; the <code>PS2Preset</code>; the GPIOs; <code>isKeyboardAvailable()</code> / <code>isMouseAvailable()</code>; try another keyboard (some USB keyboards don't speak PS/2).</td></tr>
+<tr><td><code>getNextVirtualKey()</code> never returns</td><td>The PS/2 controller was started with <code>KbdMode::GenerateVirtualKeys</code> (no queue): use the default mode.</td></tr>
+<tr><td>Wrong characters</td><td>Keyboard layout: <code>setLayout()</code>; check with the KeyboardVirtualKeys example.</td></tr>
+<tr><td>No sound</td><td><code>play(true)</code>, <code>enable(true)</code> on the channels, the volume, the GPIO (25 for the DAC) and the audio circuit.</td></tr>
+<tr><td>Buzz on quiet sounds</td><td>The 8-bit DAC: enable <code>setOversampling(16)</code> with a 16-bit generator.</td></tr>
+<tr><td>HTTPS fails (<code>-0x008D</code>, "Failed to allocate memory")</td><td>TLS memory: apply the settings of Chapter 22.</td></tr>
+<tr><td>Characters lost in the serial terminal</td><td>Increase <code>Terminal::inputQueueSize</code>, enable flow control.</td></tr>
+<tr><td>"Task watchdog got triggered"</td><td>A busy loop on a core where the idle task is checked: add delays or disable the check for that core.</td></tr>
+<tr><td>Flashing fails</td><td>Hold BOOT while connecting; the application may use the serial pins.</td></tr>
+<tr><td>Crash with a backtrace</td><td>Read it in <code>idf.py monitor</code>: it shows the functions and source lines. A stack overflow says so explicitly: increase the stack of that task.</td></tr>
+</tbody>
+</table>
+
+<h2>Where to go next</h2>
+
+<ul>
+  <li>The <b>examples</b>: their code is the best documentation of real applications.</li>
+  <li>The <b>User Guide</b> and the <b>API reference</b> at <a href="https://www.fabglib.org">www.fabglib.org</a>.</li>
+  <li>The <b>repository</b> at <a href="https://github.com/fdivitto/FabGL2">github.com/fdivitto/FabGL2</a>: report
+    problems, propose improvements, share what you built.</li>
+</ul>
+
+</section>
