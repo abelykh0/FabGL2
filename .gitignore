@@ -11,3 +11,4 @@ build_examples/all_build.txt
 examples/VGA/PCEmulator/sdkconfig
 /examples/VGA/DrumMachine/tools
 /examples/VGA/Synth/build
+/components/fabgl/dist

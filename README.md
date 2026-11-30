@@ -2,6 +2,7 @@
 
 **Graphics, audio, GUI and retro-computing library for the ESP32, as a native ESP-IDF component**
 
+[![Component Registry](https://components.espressif.com/components/fdivitto/fabgl/badge.svg)](https://components.espressif.com/components/fdivitto/fabgl)
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.1%2B-E7352C)](https://github.com/espressif/esp-idf)
 [![Target](https://img.shields.io/badge/target-ESP32-2E8B57)](#hardware)
 [![License](https://img.shields.io/badge/license-GPL%20v3-1F6FEB)](#license)
