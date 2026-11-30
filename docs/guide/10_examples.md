@@ -18,8 +18,14 @@ cd examples/VGA/SpaceInvaders
 idf.py build flash monitor
 ```
 
-To build an example copied outside the FabGL repository, set the `FABGL_PATH` environment variable to the root of
-the repository.
+Each example takes the library from its `main/idf_component.yml`: inside the repository `override_path` selects the
+local `components/fabgl`. To build an example copied outside the repository, remove the `override_path` line (the
+component is then downloaded from the ESP Component Registry) or change it to the path of your `components/fabgl`.
+An example can also be created directly from the registry:
+
+```
+idf.py create-project-from-example "fdivitto/fabgl:SpaceInvaders"
+```
 
 To build or clean several examples at once:
 

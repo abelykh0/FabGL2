@@ -7,27 +7,21 @@ projects.</p>
 
 <h2>The project structure</h2>
 
-<p>A minimal ESP-IDF project with FabGL2 has four files:</p>
+<p>A minimal ESP-IDF project with FabGL2 has five files:</p>
 
 <pre class="text">
 myapp/
-  CMakeLists.txt           the project: name and component folders
+  CMakeLists.txt           the project name
   sdkconfig.defaults       configuration options that differ from the ESP-IDF defaults
   main/
     CMakeLists.txt         the "main" component: sources and dependencies
+    idf_component.yml      the components to download (FabGL2)
     main.cpp               your code
 </pre>
 
 <div class="codecap">CMakeLists.txt</div>
 <pre class="cmake">
 cmake_minimum_required(VERSION 3.22)
-
-if(DEFINED ENV{FABGL_PATH})
-  set(EXTRA_COMPONENT_DIRS "$ENV{FABGL_PATH}/components/fabgl")
-else()
-  set(EXTRA_COMPONENT_DIRS "/path/to/FabGL2/components/fabgl")
-endif()
-
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(MINIMAL_BUILD ON)
 project(myapp)
@@ -42,6 +36,17 @@ idf_component_register(SRCS "main.cpp"
                        INCLUDE_DIRS "."
                        REQUIRES fabgl)
 </pre>
+
+<div class="codecap">main/idf_component.yml</div>
+<pre class="conf">
+dependencies:
+  idf: ">=6.1"
+  fdivitto/fabgl: "^2.0.0"
+</pre>
+
+<p><code>idf.py add-dependency "fdivitto/fabgl^2.0.0"</code> writes the same file. At the first build the
+Component Manager downloads FabGL2 from the ESP Component Registry into <code>managed_components/</code>. To use your
+local copy of the library instead, see <i>Method 2</i> in the previous chapter.</p>
 
 <h2>The configuration: sdkconfig.defaults</h2>
 

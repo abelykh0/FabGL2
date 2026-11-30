@@ -89,7 +89,7 @@ FabGL2 uses only components included in ESP-IDF: no third-party library is requi
 ## Repository layout
 
 ```
-components/fabgl/       the FabGL2 ESP-IDF component (CMakeLists.txt, Kconfig, idf_component.yml, src/)
+components/fabgl/       the FabGL2 ESP-IDF component (CMakeLists.txt, Kconfig, idf_component.yml, README.md, src/)
 examples/               ESP-IDF example projects (one project per folder)
 docs/                   Doxygen configuration, migration guide and generated documentation
 tools/                  font, image and WAV converters, build_examples.sh, clean_examples.sh
@@ -99,20 +99,37 @@ Extras/                 BASIC programs for the terminal and PC emulator examples
 
 ## Using FabGL2 in your project
 
-Add the component to your project, for example by cloning this repository and pointing `EXTRA_COMPONENT_DIRS` to it:
+FabGL2 is published on the [ESP Component Registry](https://components.espressif.com/components/fdivitto/fabgl). Add it to your project with:
 
-```cmake
-# project CMakeLists.txt
-cmake_minimum_required(VERSION 3.22)
-set(EXTRA_COMPONENT_DIRS "/path/to/FabGL/components/fabgl")
-include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(myapp)
 ```
+idf.py add-dependency "fdivitto/fabgl^2.0.0"
+```
+
+The command writes the dependency into `main/idf_component.yml`; the next build downloads the component into
+`managed_components/`. Then require it in `main/CMakeLists.txt`:
 
 ```cmake
 # main/CMakeLists.txt
 idf_component_register(SRCS "main.cpp" REQUIRES fabgl)
 ```
+
+To start from one of the examples instead of an empty project:
+
+```
+idf.py create-project-from-example "fdivitto/fabgl:SpaceInvaders"
+```
+
+To use a local copy of this repository (for example to modify the library), point the dependency to it with
+`override_path` in `main/idf_component.yml`:
+
+```yaml
+dependencies:
+  fdivitto/fabgl:
+    version: "^2.0.0"
+    override_path: "/path/to/FabGL2/components/fabgl"
+```
+
+A minimal program:
 
 ```cpp
 // main/main.cpp
@@ -160,7 +177,9 @@ cd examples/VGA/SpaceInvaders
 idf.py build flash monitor
 ```
 
-To build an example copied outside this repository, set the `FABGL_PATH` environment variable to the root of the repository.
+Each example takes the library from its `main/idf_component.yml`: inside this repository `override_path` selects the
+local `components/fabgl`. To build an example copied outside the repository, remove the `override_path` line (the
+component is then downloaded from the registry) or change it to the path of your `components/fabgl`.
 
 To build several examples at once:
 

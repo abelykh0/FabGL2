@@ -1,13 +1,16 @@
 <section class="chapter">
 <h1>Installing FabGL2</h1>
 
-<p class="lead">FabGL2 is an ESP-IDF component: a folder with a <code>CMakeLists.txt</code>, a <code>Kconfig</code>
-and the sources. A project uses it by telling the build system where the component is. This chapter shows the
-possible ways, from the simplest to the most automated, and how to build the examples.</p>
+<p class="lead">FabGL2 is an ESP-IDF component: a folder with a <code>CMakeLists.txt</code>, a <code>Kconfig</code>,
+a manifest (<code>idf_component.yml</code>) and the sources. It is published on the ESP Component Registry, so a
+project only has to declare it as a dependency. This chapter shows that and the other ways to use the library, and
+how to build the examples.</p>
 
 <h2>Getting the repository</h2>
 
-<p>Clone the repository from GitHub (or download it as a ZIP file from the GitHub page):</p>
+<p>To use the library in your projects the repository is not needed (method 1 below). Clone it to build the
+examples, to read the sources or to work on a local copy of the library (or download it as a ZIP file from the
+GitHub page):</p>
 
 <pre class="sh">
 git clone https://github.com/fdivitto/FabGL2.git
@@ -26,17 +29,23 @@ git clone https://github.com/fdivitto/FabGL2.git
 </tbody>
 </table>
 
-<h2>Method 1: point the project to the component</h2>
+<h2>Method 1: the ESP Component Registry</h2>
 
-<p>The most direct way: keep the repository somewhere on disk and add the component folder to
-<code>EXTRA_COMPONENT_DIRS</code> in the project <code>CMakeLists.txt</code>:</p>
+<p>The ESP Component Registry (<a href="https://components.espressif.com">components.espressif.com</a>) is the
+catalog of ready-to-use ESP-IDF components, and FabGL2 is published there as <code>fdivitto/fabgl</code>. From the
+folder of your project run:</p>
 
-<div class="codecap">CMakeLists.txt (project)</div>
-<pre class="cmake">
-cmake_minimum_required(VERSION 3.22)
-set(EXTRA_COMPONENT_DIRS "/path/to/FabGL2/components/fabgl")
-include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(myapp)
+<pre class="sh">
+idf.py add-dependency "fdivitto/fabgl^2.0.0"
+</pre>
+
+<p>The command writes the dependency into <code>main/idf_component.yml</code> (creating the file if needed):</p>
+
+<div class="codecap">main/idf_component.yml</div>
+<pre class="conf">
+dependencies:
+  idf: ">=6.1"
+  fdivitto/fabgl: "^2.0.0"
 </pre>
 
 <p>and declare the dependency in the component of your application:</p>
@@ -46,21 +55,61 @@ project(myapp)
 idf_component_register(SRCS "main.cpp" REQUIRES fabgl)
 </pre>
 
-<p>This is how the examples work. Their <code>CMakeLists.txt</code> reads the location of the repository from the
-<code>FABGL_PATH</code> environment variable, and falls back to the repository that contains them:</p>
+<p>At the first build the ESP-IDF Component Manager downloads the component into the <code>managed_components</code>
+folder of the project and writes the resolved version to <code>dependencies.lock</code>. <code>^2.0.0</code> accepts
+every 2.x version from 2.0.0 on (bug fixes and new features), never an incompatible 3.0. The project
+<code>CMakeLists.txt</code> needs nothing special.</p>
 
-<pre class="cmake">
-if(DEFINED ENV{FABGL_PATH})
-  set(FABGL_PATH $ENV{FABGL_PATH})
-else()
-  set(FABGL_PATH "${CMAKE_CURRENT_LIST_DIR}/../../..")
-endif()
-set(EXTRA_COMPONENT_DIRS "${FABGL_PATH}/components/fabgl")
+<p>Any example can be created the same way, as a new project with its own copy of the sources:</p>
+
+<pre class="sh">
+idf.py create-project-from-example "fdivitto/fabgl:HardwareTest"
 </pre>
 
-<p>Use the same pattern in your projects: they build on every machine where <code>FABGL_PATH</code> is set.</p>
+<h2>Method 2: a local copy of the library</h2>
 
-<h2>Method 2: a git submodule</h2>
+<p>To modify the library, or to use a version that is not published yet, point the dependency to the
+<code>components/fabgl</code> folder of your clone with <code>override_path</code>:</p>
+
+<div class="codecap">main/idf_component.yml</div>
+<pre class="conf">
+dependencies:
+  fdivitto/fabgl:
+    version: "^2.0.0"
+    override_path: "/path/to/FabGL2/components/fabgl"   # absolute, or relative to this file
+</pre>
+
+<p>This is how the examples work: their <code>main/idf_component.yml</code> has
+<code>override_path: "../../../../components/fabgl"</code>, the component of the repository that contains them.
+An example created from the registry uses the published component.</p>
+
+<p>Without the Component Manager, the component folder can also be listed in <code>EXTRA_COMPONENT_DIRS</code> in
+the project <code>CMakeLists.txt</code>:</p>
+
+<pre class="cmake">
+cmake_minimum_required(VERSION 3.22)
+set(EXTRA_COMPONENT_DIRS "/path/to/FabGL2/components/fabgl")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(myapp)
+</pre>
+
+<h2>Method 3: the Component Manager, from GitHub</h2>
+
+<p>The Component Manager can also take a component directly from a git repository, for example to try changes
+that are on GitHub but not on the registry yet:</p>
+
+<div class="codecap">main/idf_component.yml</div>
+<pre class="conf">
+dependencies:
+  fabgl:
+    git: https://github.com/fdivitto/FabGL2.git
+    path: components/fabgl     # the component is in this folder of the repository
+    version: main              # branch, tag (e.g. v2.0.0) or commit
+</pre>
+
+<p>Use a tag instead of a branch to pin a release.</p>
+
+<h2>Method 4: a git submodule</h2>
 
 <p>If your project is a git repository, you can include FabGL2 as a submodule. The library version is then recorded
 in your repository and everyone who clones it gets the same version:</p>
@@ -70,44 +119,16 @@ cd myapp
 git submodule add https://github.com/fdivitto/FabGL2.git external/FabGL2
 </pre>
 
-<pre class="cmake">
-set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/external/FabGL2/components/fabgl")
+<p>and point the dependency to it as in method 2, with a path relative to <code>main/idf_component.yml</code>:</p>
+
+<pre class="conf">
+dependencies:
+  fdivitto/fabgl:
+    version: "^2.0.0"
+    override_path: "../external/FabGL2/components/fabgl"
 </pre>
 
 <p>Who clones your project uses <code>git clone --recursive</code> (or <code>git submodule update --init</code>).</p>
-
-<h2>Method 3: the Component Manager, from GitHub</h2>
-
-<p>The ESP-IDF Component Manager downloads dependencies automatically during the build. It can take a component
-directly from a git repository: add a <code>idf_component.yml</code> file to the <code>main</code> folder of your
-project:</p>
-
-<div class="codecap">main/idf_component.yml</div>
-<pre class="conf">
-dependencies:
-  fabgl:
-    git: https://github.com/fdivitto/FabGL2.git
-    path: components/fabgl     # the component is in this folder of the repository
-    version: master            # branch, tag or commit
-</pre>
-
-<p>Keep <code>REQUIRES fabgl</code> in <code>main/CMakeLists.txt</code> and remove <code>EXTRA_COMPONENT_DIRS</code>.
-At the first build the component is downloaded into the <code>managed_components</code> folder of the project and
-the resolved version is written to <code>dependencies.lock</code>. Use a tag instead of a branch to pin a release.</p>
-
-<h2>Method 4: the ESP Component Registry</h2>
-
-<p>The ESP Component Registry (<a href="https://components.espressif.com">components.espressif.com</a>) is the
-catalog of ready-to-use ESP-IDF components. When FabGL2 is published there, adding it to a project will take a single
-command, which writes the dependency into <code>main/idf_component.yml</code>:</p>
-
-<pre class="sh">
-idf.py add-dependency "fdivitto/fabgl2^2.0.0"     # name and version as listed on the registry
-</pre>
-
-<p>The component will then be downloaded and updated like any other registry component
-(<code>idf.py update-dependencies</code>). Check the FabGL2 README and the registry page for the exact component name
-once it is available; until then use one of the methods above.</p>
 
 <h2>Building and flashing an example</h2>
 
@@ -143,9 +164,10 @@ tools/clean_examples.sh             # remove the build output
 <h2>Updating</h2>
 
 <ul>
-  <li>Cloned repository or submodule: <code>git pull</code> (in the submodule folder for method 2), then rebuild.</li>
-  <li>Component Manager: change the version in <code>idf_component.yml</code> or run
-    <code>idf.py update-dependencies</code>.</li>
+  <li>Registry or git dependency (methods 1 and 3): <code>idf.py update-dependencies</code> gets the newest version
+    allowed by <code>idf_component.yml</code>; change the version there to move to a new major release.</li>
+  <li>Local copy or submodule (methods 2 and 4): <code>git pull</code> (in the submodule folder for method 4), then
+    rebuild.</li>
 </ul>
 
 <p>When new source files are added to the library, an existing build folder may need <code>idf.py reconfigure</code>

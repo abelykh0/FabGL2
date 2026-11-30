@@ -119,6 +119,13 @@ DS3231 real-time clock and MCP23S17 GPIO expander.<br>
 
 # Hello, VGA {#main_hello}
 
+Add FabGL2 to an ESP-IDF project from the
+<a href="https://components.espressif.com/components/fdivitto/fabgl">ESP Component Registry</a>:
+
+```
+idf.py add-dependency "fdivitto/fabgl^2.0.0"
+```
+
 A complete ESP-IDF application that prints text on a VGA monitor:
 
 ```cpp

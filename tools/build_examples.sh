@@ -7,7 +7,8 @@
 #   tools/build_examples.sh                  # build all examples
 #   tools/build_examples.sh VGA/Sprites      # build only examples whose path contains "VGA/Sprites"
 #
-# Build directories are created under ./build_examples/ (examples folders are not modified).
+# Build directories are created under ./build_examples/ (in the example folders only the ignored
+# dependencies.lock written by the IDF Component Manager is created).
 
 set -u
 

@@ -1,8 +1,11 @@
 version: "2.0.0"
 description: "FabGL2 - ESP32 Display Controller (VGA, PAL/NTSC Composite), PS/2 keyboard and mouse, Graphics Library, Sound Engine, GUI, Game/Emulation Engine and ANSI/VT Terminal"
-url: "https://github.com/fdivitto/FabGL2"
+url: "https://www.fabglib.org"
 repository: "https://github.com/fdivitto/FabGL2.git"
+repository_info:
+  path: "components/fabgl"
 documentation: "https://www.fabglib.org"
+issues: "https://github.com/fdivitto/FabGL2/issues"
 license: "GPL-3.0-or-later"
 targets:
   - esp32
@@ -17,3 +20,41 @@ tags:
   - emulator
 dependencies:
   idf: ">=6.1"
+files:
+  exclude:
+    - "**/tools/hosttest/**/*"
+# example projects of the repository, published on the registry with the component
+# (idf.py create-project-from-example "fdivitto/fabgl:<Name>")
+examples:
+  - path: ../../examples/Composite/BaseExample
+  - path: ../../examples/Others/KeyboardScanCodes
+  - path: ../../examples/Others/KeyboardVirtualKeys
+  - path: ../../examples/Others/MouseStudio
+  - path: ../../examples/VGA/Altair8800
+  - path: ../../examples/VGA/AnsiTerminal
+  - path: ../../examples/VGA/Audio
+  - path: ../../examples/VGA/ClassicRacer
+  - path: ../../examples/VGA/CollisionDetection
+  - path: ../../examples/VGA/DirectVGA
+  - path: ../../examples/VGA/DirectVGA_ElMuro
+  - path: ../../examples/VGA/DoubleBuffer
+  - path: ../../examples/VGA/DrumMachine
+  - path: ../../examples/VGA/FileBrowser
+  - path: ../../examples/VGA/GraphicalUserInterface
+  - path: ../../examples/VGA/HardwareTest
+  - path: ../../examples/VGA/InputBox
+  - path: ../../examples/VGA/LoopbackTerminal
+  - path: ../../examples/VGA/ModelineStudio
+  - path: ../../examples/VGA/MouseOnScreen
+  - path: ../../examples/VGA/MultitaskingCPM
+  - path: ../../examples/VGA/NetworkTerminal
+  - path: ../../examples/VGA/PCEmulator
+  - path: ../../examples/VGA/SimpleTerminalOut
+  - path: ../../examples/VGA/SimpleTextTerminalOut
+  - path: ../../examples/VGA/Songs
+  - path: ../../examples/VGA/SoundChipSimulator
+  - path: ../../examples/VGA/SpaceInvaders
+  - path: ../../examples/VGA/Sprites
+  - path: ../../examples/VGA/Synth
+  - path: ../../examples/VGA/TerminalCharSet
+  - path: ../../examples/VGA/VIC20

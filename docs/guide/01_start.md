@@ -28,21 +28,32 @@ free for the application.
 
 # Adding FabGL to a project {#start_project}
 
-FabGL is an ESP-IDF component located in `components/fabgl`. Point `EXTRA_COMPONENT_DIRS` to it in the
-project `CMakeLists.txt`:
+FabGL is an ESP-IDF component, published on the
+[ESP Component Registry](https://components.espressif.com/components/fdivitto/fabgl) as `fdivitto/fabgl`.
+Add it to a project with:
 
-```cmake
-cmake_minimum_required(VERSION 3.22)
-set(EXTRA_COMPONENT_DIRS "/path/to/FabGL/components/fabgl")
-include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(myapp)
+```
+idf.py add-dependency "fdivitto/fabgl^2.0.0"
 ```
 
-and require it from `main/CMakeLists.txt`:
+The command writes the dependency into `main/idf_component.yml`; the next build downloads the component into
+`managed_components/`. Require it from `main/CMakeLists.txt`:
 
 ```cmake
 idf_component_register(SRCS "main.cpp" REQUIRES fabgl)
 ```
+
+To use a local copy of the repository (`components/fabgl`), add `override_path` to the dependency:
+
+```yaml
+dependencies:
+  fdivitto/fabgl:
+    version: "^2.0.0"
+    override_path: "/path/to/FabGL2/components/fabgl"
+```
+
+A project can also skip the Component Manager and list the component folder in `EXTRA_COMPONENT_DIRS`
+(project `CMakeLists.txt`, before `include($ENV{IDF_PATH}/tools/cmake/project.cmake)`).
 
 The examples use the following `sdkconfig.defaults`, which is a good starting point for any application:
 

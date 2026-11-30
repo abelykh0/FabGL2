@@ -7,7 +7,8 @@ FabGL2 is a pure ESP-IDF component. Arduino core, Arduino IDE and PlatformIO "ar
 | FabGL 1.x                                 | FabGL2                                                      |
 |-------------------------------------------|-------------------------------------------------------------|
 | `src/`, `library.properties`, `library.json`, `component.mk` | `components/fabgl/` (`CMakeLists.txt`, `Kconfig`, `idf_component.yml`, `src/`) |
-| `examples/VGA/Sprites/Sprites.ino`        | `examples/VGA/Sprites/` ESP-IDF project: `CMakeLists.txt`, `sdkconfig.defaults`, `main/Sprites.cpp` |
+| Arduino Library Manager / PlatformIO registry | ESP Component Registry: `idf.py add-dependency "fdivitto/fabgl^2.0.0"` |
+| `examples/VGA/Sprites/Sprites.ino`        | `examples/VGA/Sprites/` ESP-IDF project: `CMakeLists.txt`, `sdkconfig.defaults`, `main/idf_component.yml`, `main/Sprites.cpp` |
 | `setup()` / `loop()`                      | `extern "C" void app_main()` (examples still use `setup()`/`loop()` functions called by `app_main()`) |
 
 Header names and namespaces are unchanged (`#include "fabgl.h"`, `fabgl::...`).
