@@ -41,6 +41,9 @@ public:
 
   typedef bool (*InterruptCallback)(void * context);
 
+  // A20 gate (bit 1 of the output port) changed
+  typedef void (*A20Callback)(void * context, bool value);
+
   i8042();
   ~i8042();
 
@@ -55,6 +58,12 @@ public:
     m_reset             = reset;
     m_sysReq            = sysReq;
   }
+
+  // optional: output port bit 1 (A20 gate) changes. Uses the context of setCallbacks()
+  void setA20Callback(A20Callback value) { m_A20 = value; }
+
+  // output port (bit 0 = system reset, active low, bit 1 = A20 gate)
+  uint8_t outputPort() { return m_outputPort; }
 
   void tick();
 
@@ -73,6 +82,7 @@ private:
   bool trigKeyboardInterrupt();
   bool trigMouseInterrupt();
   void checkSysReq(int scode2);
+  void writeOutputPort(uint8_t value);
 
   PS2Controller     m_PS2Controller;
   Keyboard *        m_keyboard;
@@ -83,6 +93,9 @@ private:
   InterruptCallback m_mouseInterrupt;
   InterruptCallback m_reset;
   InterruptCallback m_sysReq;
+  A20Callback       m_A20;
+
+  uint8_t           m_outputPort;
 
   uint8_t           m_STATUS;
   uint8_t           m_DBBOUT;

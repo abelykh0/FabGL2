@@ -1,6 +1,7 @@
 # PCEmulator
 
-**IBM PC/XT emulator**: Intel 8086/8088 CPU, 1 MB of RAM, CGA (text, 320x200 and 640x200 graphics) and Hercules
+**IBM PC/XT emulator**: Intel 8086/8088 CPU (or, as an option, an IBM PC/AT class 80286 with 1 MB of extended
+memory), 1 MB of RAM, CGA (text, 320x200 and 640x200 graphics) and Hercules
 (720x348) video, PC speaker, PS/2 keyboard and mouse, two floppy drives, two hard disks and a serial port.
 It runs MS-DOS, FreeDOS, CP/M-86, Linux ELKS, Windows 3.0, GEM, GEOS and many DOS programs and games.
 
@@ -63,7 +64,7 @@ The start screen (dark theme of the library, `fabgl::uiDarkTheme`, at 512x384 wi
 configurations on the left. Each one shows the boot drive (floppy or hard disk icon) and the state of its disk
 images: **Ready** (all on the SD card), **Download needed**, **Download incomplete** (a `.part` file is resumed) or
 **Disk image missing** (a local file that is not on the SD card). On the right the details of the selected machine:
-boot drive and, for each drive, the image, where it is (size on the SD card, or downloaded at start) and the hard disk
+boot drive, CPU and, for each drive, the image, where it is (size on the SD card, or downloaded at start) and the hard disk
 geometry.
 
 The selected machine starts by itself after 6 seconds when the board is switched on: a key or the mouse stops the
@@ -86,6 +87,7 @@ The configuration editor has these fields:
 | Floppy A / Floppy B | Image of drive A: / B: (a file on the SD card, or an HTTP / HTTPS URL to download it) |
 | Hard Disk C / Hard Disk D | Image of the first / second hard disk, with its geometry (Cylinders, Heads, Sectors; leave 0 to compute it from the file size) |
 | Boot from | Floppy A, Floppy B, Hard Disk C or Hard Disk D |
+| CPU | 8086 (PC/XT) or 80286 (PC/AT with extended memory, see *80286 mode* below) |
 | **...** | Selects an image file from the SD card |
 | **Create Disk Image** | Creates a new empty disk image: formatted floppy (320K, 360K, 720K, 1.2M, 1.44M, 2.88M, FAT12) or unformatted hard disk of the given size in MB (partition and format it from DOS with `FDISK` and `FORMAT`) |
 
@@ -99,11 +101,25 @@ that can also be edited on a PC:
 desc "FreeDOS (A:) + DOS Programming Tools (C:)"  fd0 https://www.fabglib.org/downloads/floppy_FREEDOS.img  hd0 https://www.fabglib.org/downloads/hd20_DOSDEV.img
 desc "My Own MSDOS" hd0 HDD_10M.IMG chs0 306,4,17 boot hd0
 desc "Machine1" fd0 msdos3/disk1.img
+desc "Windows 3.0 (286)" hd0 hd20_WINHERC.img boot hd0 cpu 286
 ```
 
 Tags: `desc` (description), `fd0` / `fd1` (floppy A / B), `hd0` / `hd1` (hard disks), `chs0` / `chs1` (hard disk
-geometry: cylinders,heads,sectors), `boot` (`fd0`, `fd1`, `hd0`, `hd1`; default `fd0`). File names are relative to
+geometry: cylinders,heads,sectors), `boot` (`fd0`, `fd1`, `hd0`, `hd1`; default `fd0`), `cpu` (`8086` or `286`; default `8086`). File names are relative to
 the SD card root. Delete `mconfs.txt` to restore the predefined list.
+
+## 80286 mode
+
+With CPU **80286** the emulated machine becomes a PC/AT class computer: an 80286 (`fabgl::i80286`, real and protected
+mode) with 1 MB of extended memory above the first megabyte (2 MB of PSRAM in all), the A20 gate (keyboard controller
+and port `92h`) and the PC/AT way back to real mode (CPU reset through the keyboard controller, port `92h` or a
+triple fault, then the BIOS resumes the program according to the CMOS shutdown code).
+
+It runs programs that need a 286: XMS drivers (`HIMEM.SYS`, `DOS=HIGH`), extended memory (`INT 15h` functions
+`87h` and `88h`), DOS extenders and **Windows 3.0 in Standard Mode** (`WIN /S`, with `HIMEM.SYS` loaded from
+`CONFIG.SYS`). Programs written for the 8086 run as on a real 286 (for example `PUSH SP` and the shift counts follow
+the 286). The emulation is instruction accurate, not cycle accurate. The 386 instructions are not available:
+programs that need a 386 (Windows 3.0 Enhanced Mode, EMM386) don't run.
 
 ## Using images
 
@@ -143,7 +159,7 @@ The PS/2 mouse is seen by the PC as a PS/2 mouse: load a DOS mouse driver that s
 
 ## What it demonstrates
 
-- The `fabgl::i8086` CPU core and the emulated chips of the library: `PIC8259`, `PIT8253`, `i8042` (keyboard and
+- The `fabgl::i8086` and `fabgl::i80286` CPU cores and the emulated chips of the library: `PIC8259`, `PIT8253`, `i8042` (keyboard and
   mouse controller), `PC8250` (UART), `MC146818` (RTC), and the CGA/Hercules `GraphicsAdapter` rendered with
   `VGADirectController`
 - PSRAM mapped and accessed directly as emulated RAM (`CONFIG_SPIRAM_USE_MEMMAP`)

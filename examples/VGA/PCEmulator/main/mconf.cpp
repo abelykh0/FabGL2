@@ -185,6 +185,8 @@ void MachineConf::loadFromFile(FILE * file)
       item->setCHS(3, value);
     else if (strcmp("boot", tag) == 0)
       item->setBootDrive(value);
+    else if (strcmp("cpu", tag) == 0)
+      item->setCPU(value);
   }
   addItem(item);
 }
@@ -208,6 +210,8 @@ void MachineConf::saveToFile(FILE * file)
         fprintf(file, "chs%d %hu,%hu,%hu ", hd - 2, item->cylinders[hd], item->heads[hd], item->sectors[hd]);
     if (item->bootDrive > 0)
       fprintf(file, "boot %s ", MachineConfItem::driveIndexToStr(item->bootDrive));
+    if (item->cpu286)
+      fputs("cpu 286 ", file);
     fputs("\r\n", file);
   }
 }
@@ -242,6 +246,7 @@ struct ConfigDialog : public uiApp {
   uiButton        * browseHD0Button;
   uiButton        * browseHD1Button;
   uiComboBox      * bootDriveComboBox;
+  uiComboBox      * CPUComboBox;
 
 
   void init() {
@@ -305,6 +310,7 @@ struct ConfigDialog : public uiApp {
     // hard disks: path + geometry (cylinders, heads, sectors)
     const int pathW = right - ex - 3 * (nw + 4) - 4;
     const int gx    = ex + pathW + 8;
+    new uiStaticLabel(mainFrame, "Leave geometry 0 to detect it", Point(ex, y - 16), true, Style::LabelDim);
     new uiStaticLabel(mainFrame, "Cylinders", Point(gx - 2, y - 16), true, Style::LabelDim);
     new uiStaticLabel(mainFrame, "Heads", Point(gx + nw + 4, y - 16), true, Style::LabelDim);
     new uiStaticLabel(mainFrame, "Sectors", Point(gx + 2 * (nw + 4), y - 16), true, Style::LabelDim);
@@ -331,7 +337,13 @@ struct ConfigDialog : public uiApp {
     bootDriveComboBox->items().append("Hard Disk C");
     bootDriveComboBox->items().append("Hard Disk D");
     bootDriveComboBox->selectItem(item->bootDrive);
-    new uiStaticLabel(mainFrame, "Leave geometry 0 to detect it", Point(ex + 140, y + oy + 2), true, Style::LabelDim);
+
+    // CPU selection
+    new uiStaticLabel(mainFrame, "CPU", Point(ex + 146, y + oy));
+    CPUComboBox = new uiComboBox(mainFrame, Point(ex + 180, y), Size(100, hh), 48);
+    CPUComboBox->items().append("8086");
+    CPUComboBox->items().append("80286");
+    CPUComboBox->selectItem(item->cpu286 ? 1 : 0);
 
     // bottom buttons, in the dialog footer
     constexpr int footerH = 44;
@@ -400,6 +412,7 @@ struct ConfigDialog : public uiApp {
     item->heads[3]     = atoi(HD1HdsEdit->text());
     item->sectors[3]   = atoi(HD1SecEdit->text());
     item->bootDrive    = bootDriveComboBox->selectedItem();
+    item->cpu286       = CPUComboBox->selectedItem() == 1;
 
     // save to file
     saveMachineConfiguration(mconf);
@@ -544,8 +557,6 @@ void drawInfo(Canvas * canvas)
   // title
   canvas->setPenColor(theme.ink(Ink::White));
   canvas->drawText(fabgl::uiDarkTheme::bigFont(), 12, 8, "PC Emulator");
-  canvas->setPenColor(theme.ink(Ink::Accent));
-  canvas->drawText(fabgl::uiDarkTheme::normalFont(), 150, 16, "8086");
   // credits
   canvas->setPenColor(theme.ink(Ink::TextDim));
   constexpr char const * Credits = "www.fabgl.com - Fabrizio Di Vittorio";

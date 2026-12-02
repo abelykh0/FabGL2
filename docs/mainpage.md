@@ -34,7 +34,7 @@ Every picture comes from one of the examples included in the repository, capture
 </div>
 <div class="fabgl-shot">
 @image html pcemulator_4.webp
-<b>@ref example_PCEmulator "IBM PC/XT emulator"</b><br>8086 with CGA and Hercules graphics: MS-DOS, Windows 3.0, GEM, GEOS, ELKS
+<b>@ref example_PCEmulator "IBM PC/XT emulator"</b><br>8086 or 80286 with CGA and Hercules graphics: MS-DOS, Windows 3.0, GEM, GEOS, ELKS
 </div>
 <div class="fabgl-shot">
 @image html vic20_1.webp
@@ -173,7 +173,7 @@ everything on board; otherwise the circuits are simple:
 | GUI | fabgl::uiApp, fabgl::uiFrame and the other `ui` controls, fabgl::uiDarkTheme, fabgl::InputBox |
 | Terminal | fabgl::Terminal (see the @ref vttest "vttest score"), fabgl::LineEditor |
 | Sound | fabgl::SoundGenerator, fabgl::PolySynth, fabgl::DrumMachine, fabgl::BLEMIDI |
-| Emulation | fabgl::Z80, fabgl::i8080, fabgl::MOS6502, fabgl::i8086, fabgl::VIA6522 |
+| Emulation | fabgl::Z80, fabgl::i8080, fabgl::MOS6502, fabgl::i8086, fabgl::i80286, fabgl::VIA6522 |
 | System | fabgl::FileBrowser, fabgl::Preferences, fabgl::SerialPort, fabgl::UARTStream, fabgl::I2C, fabgl::DS3231, fabgl::MCP23S17 |
 | Network | fabgl::WiFiScanner, fabgl::WiFiConnection, fabgl::TCPClient, fabgl::HTTPRequest, fabgl::ICMP |
 

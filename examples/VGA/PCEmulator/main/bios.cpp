@@ -27,10 +27,7 @@
 
 #include "bios.h"
 #include "machine.h"
-#include "emudevs/i8086.h"
-
-
-using fabgl::i8086;
+#include "cpu.h"
 
 
 // To compile BIOS execute "cbios.sh"
@@ -196,7 +193,7 @@ void BIOS::setDriveMediaType(int drive, MediaType media)
 // AH = select the helper function
 void BIOS::helpersEntry()
 {
-  switch (i8086::AH()) {
+  switch (CPU::AH()) {
 
     // AH = 0x00, perform some INT 9 tasks (keyboard interrupt handler)
     case 0x00:
@@ -236,16 +233,100 @@ void BIOS::helpersEntry()
     // AH = 0x08, set media drive parameters tables address
     //   ES:BX = int 1Eh address (in bios.asm) for floppy drivers
     case 0x08:
-      m_origInt1EAddr = i8086::ES() * 16 + i8086::BX();
+      m_origInt1EAddr = CPU::ES() * 16 + CPU::BX();
       // set initial media
       for (int i = 0; i < DISKCOUNT; ++i)
         setDriveMediaType(i, mediaUnknown);
+      break;
+
+    // AH = 0x87, INT 15h move extended memory block (80286)
+    case 0x87:
+      extendedMemoryBlockMove();
+      break;
+
+    // AH = 0x88, INT 15h get extended memory size (80286)
+    case 0x88:
+      if (m_machine->cpu286()) {
+        CPU::setAX(m_machine->extendedMemorySize() / 1024);
+        CPU::setFlagCF(0);
+      } else {
+        CPU::setAH(0x86);   // function not supported
+        CPU::setFlagCF(1);
+      }
       break;
 
     default:
       break;
 
   };
+}
+
+
+// INT 15h, AH = 87h: move CX words between any physical addresses (80286)
+//   ES:SI = GDT: +10h source descriptor, +18h destination descriptor (limit, 24 bit base, access rights)
+// returns AH = 0 and CF = 0 on success
+// A real BIOS switches to protected mode and back, here the copy is done directly.
+void BIOS::extendedMemoryBlockMove()
+{
+  if (!m_machine->cpu286()) {
+    CPU::setAH(0x86);   // function not supported
+    CPU::setFlagCF(1);
+    return;
+  }
+
+  uint32_t const memSize = RAM_SIZE + m_machine->extendedMemorySize();
+  uint32_t const gdt     = CPU::ES() * 16 + CPU::SI();
+  uint32_t const words   = CPU::CX();
+
+  auto descBase = [&](uint32_t desc) {
+    return m_memory[desc + 2] | (m_memory[desc + 3] << 8) | (m_memory[desc + 4] << 16);
+  };
+  auto descLimit = [&](uint32_t desc) {
+    return (uint32_t)(m_memory[desc] | (m_memory[desc + 1] << 8));
+  };
+
+  uint32_t src   = descBase(gdt + 0x10);
+  uint32_t dst   = descBase(gdt + 0x18);
+  uint32_t count = words * 2;
+
+  if (words > 0x8000 || count > descLimit(gdt + 0x10) + 1 || count > descLimit(gdt + 0x18) + 1) {
+    CPU::setAH(0x02);   // exception interrupt error (#GP inside the move)
+    CPU::setFlagCF(1);
+    return;
+  }
+
+  auto isVideo = [](uint32_t a, uint32_t len) { return a < 0xc0000 && a + len > 0xa0000; };
+
+  if (src + count > memSize || dst + count > memSize || isVideo(src, count) || isVideo(dst, count)) {
+    // slow path: video memory or not existing memory
+    for (uint32_t i = 0; i < count; ++i) {
+      uint32_t s = src + i, d = dst + i;
+      uint8_t v = isVideo(s, 1) ? Machine::readVideoMemory8(m_machine, s) : (s < memSize ? m_memory[s] : 0xff);
+      if (isVideo(d, 1))
+        Machine::writeVideoMemory8(m_machine, d, v);
+      else if (d < memSize)
+        m_memory[d] = v;
+    }
+  } else {
+    // RAM to RAM, through an internal buffer: PSRAM loads and stores are never interleaved (ESP32 rev.1 PSRAM bug)
+    constexpr uint32_t CHUNK = 512;
+    uint8_t buf[CHUNK];
+    bool backward = dst > src && dst < src + count;
+    uint32_t done = 0;
+    while (done < count) {
+      uint32_t len = count - done < CHUNK ? count - done : CHUNK;
+      uint32_t off = backward ? count - done - len : done;
+      memcpy(buf, m_memory + src + off, len);
+      PSRAM_WORKAROUND2
+      memcpy(m_memory + dst + off, buf, len);
+      PSRAM_WORKAROUND2
+      done += len;
+    }
+  }
+
+  CPU::setAH(0x00);
+  CPU::setFlagCF(0);
+  CPU::setFlagZF(1);
 }
 
 
@@ -528,7 +609,7 @@ void BIOS::getKeyFromKeyboard()
   bool onPause = *flags2 & 0x08;
   // update keyboard decoding state
   uint16_t syscode; // low byte = ASCII value, high byte = scancode
-  bool toAdd = processScancode(i8086::AL(), &syscode);
+  bool toAdd = processScancode(CPU::AL(), &syscode);
   if (toAdd) {
     if (onPause) {
       // just disable pause state and discard key
@@ -544,16 +625,16 @@ void BIOS::getKeyFromKeyboard()
   }
   // check for special syskeys
   if ((*flags1 & 0x04) && (*flags1 & 0x08) && (syscode == 0x53e0 || syscode == 0x93e0 || syscode == 0xa300)) {
-    i8086::setAH(2);
+    CPU::setAH(2);
   } else if (m_memory[BIOS_DATAAREA_ADDR + BIOS_PRINTSCREENFLAG] == 1) {
-    i8086::setAH(3);
+    CPU::setAH(3);
   } else if (syscode == 0x0000) {
-    i8086::setAH(4);
+    CPU::setAH(4);
   } else if (*flags2 & 0x04) {
-    i8086::setAH(5);
-    i8086::setAL((bool)i8086::AL());
+    CPU::setAH(5);
+    CPU::setAL((bool)CPU::AL());
   } else
-    i8086::setAH(0);
+    CPU::setAH(0);
 }
 
 
@@ -586,7 +667,7 @@ void BIOS::getKeyFromBuffer()
   };
 
   // return value is not valid (ZF = 1)
-  i8086::setFlagZF(1);
+  CPU::setFlagZF(1);
 
   auto head = (uint16_t*)(m_memory + BIOS_DATAAREA_ADDR + BIOS_KBDBUFHEAD);
   auto tail = (uint16_t*)(m_memory + BIOS_DATAAREA_ADDR + BIOS_KBDBUFTAIL);
@@ -599,7 +680,7 @@ void BIOS::getKeyFromBuffer()
     bool filtered = false;
 
     // filter extended keys?
-    if (i8086::AL() & 0x02) {
+    if (CPU::AL() & 0x02) {
       for (int i = 0; i < sizeof(EXT2XT) / sizeof(Ext2XT); ++i) {
         if (EXT2XT[i].esyscode == k) {
           if (EXT2XT[i].xsyscode == 0xffff)
@@ -612,13 +693,13 @@ void BIOS::getKeyFromBuffer()
     }
 
     // remove from buffer?
-    if (filtered || (i8086::AL() & 0x01))
+    if (filtered || (CPU::AL() & 0x01))
       *head = (*head == BIOS_KBDBUF + 30 ? BIOS_KBDBUF : *head + 2);
 
     if (!filtered) {
       // return value is valid (ZF = 0)
-      i8086::setFlagZF(0);
-      i8086::setAX(k);
+      CPU::setFlagZF(0);
+      CPU::setAX(k);
     }
 
   }
@@ -649,9 +730,9 @@ void BIOS::getKeyboardFlags()
   uint8_t * flags1 = m_memory + BIOS_DATAAREA_ADDR + BIOS_KBDSHIFTFLAGS1;
   uint8_t * flags2 = m_memory + BIOS_DATAAREA_ADDR + BIOS_KBDSHIFTFLAGS2;
   uint8_t * mode   = m_memory + BIOS_DATAAREA_ADDR + BIOS_KBDMODE;
-  if (i8086::AL() & 1)
-    i8086::setAH( (*flags2 & 0xf3) | (*mode & 0x0c) );
-  i8086::setAL(*flags1);
+  if (CPU::AL() & 1)
+    CPU::setAH( (*flags2 & 0xf3) | (*mode & 0x0c) );
+  CPU::setAL(*flags1);
 }
 
 
@@ -663,12 +744,12 @@ void BIOS::getKeyboardFlags()
 //    this method doesn't use 0x60 and 0x64 ports, but directly interfaces to the Keyboard object
 void BIOS::setKeyboardTypematicAndDelay()
 {
-  if (i8086::AL() == 0x05) {
+  if (CPU::AL() == 0x05) {
     // send command "set typematic rate and delay" (0xF3) to the keyboard and wait for ACK (0xFA)
     if (!m_keyboard->sendCommand(0xF3, 0xFA))
       return;
     // send parameters
-    m_keyboard->sendCommand(i8086::BL() | (i8086::BH() << 5), 0xFA);
+    m_keyboard->sendCommand(CPU::BL() | (CPU::BH() << 5), 0xFA);
   }
 }
 
@@ -681,9 +762,9 @@ void BIOS::setKeyboardTypematicAndDelay()
 //    CF : 0 = no error, 1 = keyboard buffer full
 void BIOS::storeKeyboardKeyData()
 {
-  bool r = storeKeyInKbdBuffer(i8086::CX());
-  i8086::setAL(!r);
-  i8086::setFlagCF(!r);
+  bool r = storeKeyInKbdBuffer(CPU::CX());
+  CPU::setAL(!r);
+  CPU::setFlagCF(!r);
 }
 
 
@@ -699,17 +780,17 @@ void BIOS::pointingDeviceInterface()
 {
   if (m_mouse->isMouseAvailable()) {
 
-    i8086::setAH(0x00);
-    i8086::setFlagCF(0);
+    CPU::setAH(0x00);
+    CPU::setFlagCF(0);
 
-    switch (i8086::AL()) {
+    switch (CPU::AL()) {
 
       // Enable/disable pointing device
       // inputs:
       //    AL : 0x00
       //    BH : 0 = disable, 1 = enable
       case 0x00:
-        m_i8042->enableMouse(i8086::BH());
+        m_i8042->enableMouse(CPU::BH());
         break;
 
       // Reset pointing device
@@ -722,7 +803,7 @@ void BIOS::pointingDeviceInterface()
         m_mouse->setSampleRate(100);             // 100 reports/second
         m_mouse->setResolution(2);               // 4 counts/millimeter
         m_mouse->setScaling(1);                  // 1:1 scaling
-        i8086::setBH(m_mouse->deviceID() & 0xff);
+        CPU::setBH(m_mouse->deviceID() & 0xff);
         break;
 
       // Set sample rate
@@ -730,7 +811,7 @@ void BIOS::pointingDeviceInterface()
       //    AL : 0x02
       //    BH : Sample rate
       case 0x02:
-        m_mouse->setSampleRate(i8086::BH());
+        m_mouse->setSampleRate(CPU::BH());
         break;
 
       // Set resolution
@@ -738,14 +819,14 @@ void BIOS::pointingDeviceInterface()
       //    AL : 0x03
       //    BH : Resolution value
       case 0x03:
-        m_mouse->setResolution(i8086::BH());
+        m_mouse->setResolution(CPU::BH());
         break;
 
       // Read device type
       // inputs:
       //    AL : 0x04
       case 0x04:
-        i8086::setBH(m_mouse->deviceID() & 0xff);
+        CPU::setBH(m_mouse->deviceID() & 0xff);
         break;
 
       // Initialize pointing device interface
@@ -763,7 +844,7 @@ void BIOS::pointingDeviceInterface()
         EBDA[EBDA_DRIVER_OFFSET] = 0x0000;
         EBDA[EBDA_DRIVER_SEG]    = 0x0000;
         EBDA[EBDA_FLAGS1]        = 0x00;
-        EBDA[EBDA_FLAGS2]        = m_mouse->getPacketSize(); // instead of i8086::BH()!!
+        EBDA[EBDA_FLAGS2]        = m_mouse->getPacketSize(); // instead of CPU::BH()!!
         break;
       }
 
@@ -772,7 +853,7 @@ void BIOS::pointingDeviceInterface()
       //    AL : 0x06
       //    BH : subfunction
       case 0x06:
-        switch (i8086::BH()) {
+        switch (CPU::BH()) {
           // Set scaling factor to 1:1
           // inputs:
           //    BH : 0x01
@@ -787,9 +868,9 @@ void BIOS::pointingDeviceInterface()
             break;
           default:
             // not implements
-            printf("Pointing device function 06:%02X not implemented\n", i8086::BH());
-            i8086::setAH(0x86);
-            i8086::setFlagCF(1);
+            printf("Pointing device function 06:%02X not implemented\n", CPU::BH());
+            CPU::setAH(0x86);
+            CPU::setFlagCF(1);
             break;
         }
         break;
@@ -801,24 +882,24 @@ void BIOS::pointingDeviceInterface()
       case 0x07:
       {
         uint8_t * EBDA = m_memory + EBDA_ADDR;
-        *(uint16_t*)(EBDA + EBDA_DRIVER_OFFSET) = i8086::BX();
-        *(uint16_t*)(EBDA + EBDA_DRIVER_SEG)    = i8086::ES();
+        *(uint16_t*)(EBDA + EBDA_DRIVER_OFFSET) = CPU::BX();
+        *(uint16_t*)(EBDA + EBDA_DRIVER_SEG)    = CPU::ES();
         EBDA[EBDA_FLAGS2] |= 0x80;  // set handler installed flag
         break;
       }
 
       default:
         // not implements
-        printf("Pointing device function %02X not implemented\n", i8086::AL());
-        i8086::setAH(0x86);
-        i8086::setFlagCF(1);
+        printf("Pointing device function %02X not implemented\n", CPU::AL());
+        CPU::setAH(0x86);
+        CPU::setFlagCF(1);
         break;
     }
 
   } else {
     // mouse not available
-    i8086::setAH(0x03);   // 0x03 = interface error
-    i8086::setFlagCF(1);
+    CPU::setAH(0x03);   // 0x03 = interface error
+    CPU::setFlagCF(1);
   }
 }
 
@@ -846,7 +927,7 @@ void BIOS::syncTicksWithRTC()
 // INT 13 services
 void BIOS::diskHandlerEntry()
 {
-  if (i8086::DL() < 2)
+  if (CPU::DL() < 2)
     diskHandler_floppy();
   else
     diskHandler_HD();
@@ -865,8 +946,8 @@ size_t BIOS::diskWrite(int drive, void const * data, size_t count)
 
 void BIOS::diskHandler_floppy()
 {
-  int drive   = i8086::DL();
-  int service = i8086::AH();
+  int drive   = CPU::DL();
+  int service = CPU::AH();
 
   //printf("INT 13h, FDD (%d), service %02X\n", drive, service);
 
@@ -906,14 +987,14 @@ void BIOS::diskHandler_floppy()
         return;
       }
       fseek(service == 0x02 ? m_machine->diskRead(drive) : m_machine->disk(drive), pos, 0);
-      size_t sects = i8086::AL();
+      size_t sects = CPU::AL();
       if (service != 0x04) {
         sects = service == 0x02 ?
                   fread(m_memory + dest, 1, count, m_machine->diskRead(drive)) :
                   diskWrite(drive, m_memory + dest, count);
         sects /= 512;
       }
-      i8086::setAL(sects);
+      CPU::setAL(sects);
       diskHandler_floppyExit(sects == 0 ? 4 : 0, true);
       m_machine->resetDiskChanged(drive);
       return;
@@ -922,10 +1003,10 @@ void BIOS::diskHandler_floppy()
     // Format Diskette Track
     case 0x05:
     {
-      int sectsCountToFormat = i8086::AL();
-      int track              = i8086::CH();
-      int head               = i8086::DH();
-      uint32_t tableAddr     = i8086::ES() * 16 + i8086::BX();
+      int sectsCountToFormat = CPU::AL();
+      int track              = CPU::CH();
+      int head               = CPU::DH();
+      uint32_t tableAddr     = CPU::ES() * 16 + CPU::BX();
 
       int SPT = m_machine->diskSectors(drive);
       int tracksCount = m_machine->diskCylinders(drive);
@@ -958,13 +1039,13 @@ void BIOS::diskHandler_floppy()
 
     // Read Drive Parameters
     case 0x08:
-      i8086::setAX(0x0000);
-      i8086::setBH(0x00);
+      CPU::setAX(0x0000);
+      CPU::setBH(0x00);
       if (!checkDriveMediaType(drive)) {
-        i8086::setCX(0x0000);
-        i8086::setDX(0x0000);
-        i8086::setES(0x0000);
-        i8086::setDI(0x0000);
+        CPU::setCX(0x0000);
+        CPU::setDX(0x0000);
+        CPU::setES(0x0000);
+        CPU::setDI(0x0000);
         diskHandler_floppyExit(6, true);
         return;
       }
@@ -973,43 +1054,43 @@ void BIOS::diskHandler_floppy()
         case floppy180KB:
         case floppy320KB:
           // @TODO: check this
-          i8086::setBL(0x01);
+          CPU::setBL(0x01);
           break;
         case floppy360KB:
-          i8086::setBL(0x01);
+          CPU::setBL(0x01);
           break;
         case floppy720KB:
-          i8086::setBL(0x03);
+          CPU::setBL(0x03);
           break;
         case floppy1M2K:
-          i8086::setBL(0x02);
+          CPU::setBL(0x02);
           break;
         case floppy1M44K:
-          i8086::setBL(0x04);
+          CPU::setBL(0x04);
           break;
         case floppy2M88K:
-          i8086::setBL(0x05);
+          CPU::setBL(0x05);
           break;
         case mediaUnknown:
         default:
           // not possible here
           break;
       }
-      i8086::setCH(m_machine->diskCylinders(drive) - 1);                      // max usable track number
-      i8086::setCL(m_machine->diskSectors(drive));                            // max usable sector number
-      i8086::setDH(m_machine->diskHeads(drive) - 1);                          // max usable head number
-      i8086::setDL((bool)(m_machine->disk(0)) + (bool)(m_machine->disk(1)));  // number of diskette installed
+      CPU::setCH(m_machine->diskCylinders(drive) - 1);                      // max usable track number
+      CPU::setCL(m_machine->diskSectors(drive));                            // max usable sector number
+      CPU::setDH(m_machine->diskHeads(drive) - 1);                          // max usable head number
+      CPU::setDL((bool)(m_machine->disk(0)) + (bool)(m_machine->disk(1)));  // number of diskette installed
       // Pointer to Diskette Parameters table for the maximum media type supported on the specified drive
-      i8086::setES(BIOS_SEG);
-      i8086::setDI(m_origInt1EAddr - BIOS_SEG * 16);
+      CPU::setES(BIOS_SEG);
+      CPU::setDI(m_origInt1EAddr - BIOS_SEG * 16);
       diskHandler_floppyExit(0, true);
-      //printf("  INT 13h, FDD, 08h: BL=%d, CH=%d, CL=%d, DL=%d\n", i8086::BL(), i8086::CH(), i8086::CL(), i8086::DL());
+      //printf("  INT 13h, FDD, 08h: BL=%d, CH=%d, CL=%d, DL=%d\n", CPU::BL(), CPU::CH(), CPU::CL(), CPU::DL());
       return;
 
     // Read Drive Type
     case 0x15:
       diskHandler_floppyExit(0, true);
-      i8086::setAH(m_machine->disk(drive) ? 0x02 : 0x00);
+      CPU::setAH(m_machine->disk(drive) ? 0x02 : 0x00);
       return;
 
     // Detect Media Change
@@ -1019,7 +1100,7 @@ void BIOS::diskHandler_floppy()
 
     // Set Diskette Type
     case 0x17:
-      switch (i8086::AL()) {
+      switch (CPU::AL()) {
 
         // 320K/360K
         case 0x01:
@@ -1057,15 +1138,15 @@ void BIOS::diskHandler_floppy()
     case 0x18:
     {
       // check if proposed media type matches with current
-      int propTracks = i8086::CH();
-      int propSPT    = i8086::CL();
+      int propTracks = CPU::CH();
+      int propSPT    = CPU::CL();
       int tracks     = m_machine->diskCylinders(drive) - 1;
       int SPT        = m_machine->diskSectors(drive);
       if (propTracks == tracks && propSPT == SPT) {
         // match ok
         diskHandler_floppyExit(0x00, true);
-        i8086::setES(BIOS_SEG);
-        i8086::setDI(m_origInt1EAddr - BIOS_SEG * 16);
+        CPU::setES(BIOS_SEG);
+        CPU::setDI(m_origInt1EAddr - BIOS_SEG * 16);
       } else {
         // not supported
         diskHandler_floppyExit(0x0c, true);
@@ -1095,22 +1176,22 @@ bool BIOS::diskHandler_calcAbsAddr(int drive, uint32_t * pos, uint32_t * dest, u
 {
   int sectorsPerTrack = m_machine->diskSectors(drive);
   int heads           = m_machine->diskHeads(drive);
-  int track  = i8086::CH() | (((uint16_t)i8086::CL() & 0xc0) << 2);
-  int sector = i8086::CL() & 0x3f;
-  int head   = i8086::DH();
+  int track  = CPU::CH() | (((uint16_t)CPU::CL() & 0xc0) << 2);
+  int sector = CPU::CL() & 0x3f;
+  int head   = CPU::DH();
   if (sector > sectorsPerTrack)
     return false;
   *pos   = 512 * ((track * heads + head) * sectorsPerTrack + (sector - 1));
-  *dest  = i8086::ES() * 16 + i8086::BX();
-  *count = i8086::AL() * 512;
+  *dest  = CPU::ES() * 16 + CPU::BX();
+  *count = CPU::AL() * 512;
   return true;
 }
 
 
 void BIOS::diskHandler_floppyExit(uint8_t err, bool setErrStat)
 {
-  i8086::setAH(err);
-  i8086::setFlagCF(err ? 1 : 0);
+  CPU::setAH(err);
+  CPU::setFlagCF(err ? 1 : 0);
   if (setErrStat)
     m_memory[BIOS_DATAAREA_ADDR + BIOS_DISKLASTSTATUS] = err;
 
@@ -1123,12 +1204,12 @@ void BIOS::diskHandler_floppyExit(uint8_t err, bool setErrStat)
 
 void BIOS::diskHandler_HD()
 {
-  int drive   = (i8086::DL() & 1) + 2;  // 2 = HD0, 3 = HD1
-  int service = i8086::AH();
+  int drive   = (CPU::DL() & 1) + 2;  // 2 = HD0, 3 = HD1
+  int service = CPU::AH();
 
-  //printf("INT 13h, HDD (%d), service %02X [AH=%02X DL=%02X]\n", drive, service, i8086::AH(), i8086::DL());
+  //printf("INT 13h, HDD (%d), service %02X [AH=%02X DL=%02X]\n", drive, service, CPU::AH(), CPU::DL());
 
-  if (m_machine->disk(drive) == nullptr || i8086::DL() > 0x81) {
+  if (m_machine->disk(drive) == nullptr || CPU::DL() > 0x81) {
     // invalid drive
     diskHandler_HDExit(0x80, true);
     return;
@@ -1164,14 +1245,14 @@ void BIOS::diskHandler_HD()
         return;
       }
       fseek(service == 0x02 ? m_machine->diskRead(drive) : m_machine->disk(drive), pos, 0);
-      size_t sects = i8086::AL();
+      size_t sects = CPU::AL();
       if (service != 0x04) {
         sects = service == 0x02 ?
                   fread(m_memory + dest, 1, count, m_machine->diskRead(drive)) :
                   diskWrite(drive, m_memory + dest, count);
         sects /= 512;
       }
-      i8086::setAL(sects);
+      CPU::setAL(sects);
       diskHandler_HDExit(sects == 0 ? 4 : 0, true);
       return;
     }
@@ -1183,32 +1264,32 @@ void BIOS::diskHandler_HD()
 
     // Read Drive Parameters
     case 0x08:
-      i8086::setAL(0x00);
+      CPU::setAL(0x00);
       if (checkDriveMediaType(drive)) {
         uint16_t maxUsableCylNum  = m_machine->diskCylinders(drive) - 1;
         uint8_t  maxUsableSecNum  = m_machine->diskSectors(drive);
         uint8_t  maxUsableHeadNum = m_machine->diskHeads(drive) - 1;
-        i8086::setCH(maxUsableCylNum & 0xff);                                       // Maximum usable cylinder number (low 8 bits)
-        i8086::setCL(((maxUsableCylNum >> 2) & 0xc0) |                              // Bits 7-6 = Maximum usable cylinder number (high 2 bits)
+        CPU::setCH(maxUsableCylNum & 0xff);                                       // Maximum usable cylinder number (low 8 bits)
+        CPU::setCL(((maxUsableCylNum >> 2) & 0xc0) |                              // Bits 7-6 = Maximum usable cylinder number (high 2 bits)
                      (maxUsableSecNum & 0x3f));                                     // Bits 5-0 = Maximum usable sector number
-        i8086::setDH(maxUsableHeadNum);                                             // Maximum usable head number
-        i8086::setDL((bool)(m_machine->disk(2)) + (bool)(m_machine->disk(3)));      // Number of drives (@TODO: correct? Docs not clear)
+        CPU::setDH(maxUsableHeadNum);                                             // Maximum usable head number
+        CPU::setDL((bool)(m_machine->disk(2)) + (bool)(m_machine->disk(3)));      // Number of drives (@TODO: correct? Docs not clear)
         // Address of Fixed Disk Parameters table
         // *** note: some texts tell ES:DI should return a pointer to parameters table. IBM docs don't. Actually
         //           returning ES:DI may crash old MSDOS versions!
-        //i8086::setES(BIOS_SEG);
-        //i8086::setDI(getDriveMediaTableAddr(drive) - BIOS_SEG * 16);
+        //CPU::setES(BIOS_SEG);
+        //CPU::setDI(getDriveMediaTableAddr(drive) - BIOS_SEG * 16);
 /*
-        printf("CH = %02X CL = %02X DH = %02X DL = %02X\n", i8086::CH(), i8086::CL(), i8086::DH(), i8086::DL());
-        printf("ES = %04X  DI = %04X\n", i8086::ES(), i8086::DI());
-        printf("ES:DI [00-01] = %d\n", (int) *(uint16_t*)(m_memory + i8086::ES() * 16 + i8086::DI() + 0x00));
-        printf("ES:DI    [02] = %d\n", (int) *(uint8_t*)(m_memory + i8086::ES() * 16 + i8086::DI() + 0x02));
-        printf("ES:DI    [0e] = %d\n", (int) *(uint8_t*)(m_memory + i8086::ES() * 16 + i8086::DI() + 0x0e));
+        printf("CH = %02X CL = %02X DH = %02X DL = %02X\n", CPU::CH(), CPU::CL(), CPU::DH(), CPU::DL());
+        printf("ES = %04X  DI = %04X\n", CPU::ES(), CPU::DI());
+        printf("ES:DI [00-01] = %d\n", (int) *(uint16_t*)(m_memory + CPU::ES() * 16 + CPU::DI() + 0x00));
+        printf("ES:DI    [02] = %d\n", (int) *(uint8_t*)(m_memory + CPU::ES() * 16 + CPU::DI() + 0x02));
+        printf("ES:DI    [0e] = %d\n", (int) *(uint8_t*)(m_memory + CPU::ES() * 16 + CPU::DI() + 0x0e));
 */
         diskHandler_HDExit(0x00, true);
       } else {
-        i8086::setCX(0x0000);
-        i8086::setDX(0x0000);
+        CPU::setCX(0x0000);
+        CPU::setDX(0x0000);
         diskHandler_HDExit(0x80, true);
       }
       return;
@@ -1233,14 +1314,14 @@ void BIOS::diskHandler_HD()
     case 0x15:
       if (checkDriveMediaType(drive)) {
         diskHandler_HDExit(0x00, true);
-        i8086::setAH(0x03);// drive present
+        CPU::setAH(0x03);// drive present
         auto sectors = m_machine->diskSize(drive) / 512;
-        i8086::setDX(sectors & 0xffff);
-        i8086::setCX(sectors >> 16);
+        CPU::setDX(sectors & 0xffff);
+        CPU::setCX(sectors >> 16);
       } else {
-        i8086::setAX(0x0000);
-        i8086::setCX(0x0000);
-        i8086::setDX(0x0000);
+        CPU::setAX(0x0000);
+        CPU::setCX(0x0000);
+        CPU::setDX(0x0000);
         diskHandler_HDExit(0x00, true); // yes, it is 0x00!
       }
       return;
@@ -1257,8 +1338,8 @@ void BIOS::diskHandler_HD()
 
 void BIOS::diskHandler_HDExit(uint8_t err, bool setErrStat)
 {
-  i8086::setAH(err);
-  i8086::setFlagCF(err ? 1 : 0);
+  CPU::setAH(err);
+  CPU::setFlagCF(err ? 1 : 0);
   if (setErrStat)
     m_memory[BIOS_DATAAREA_ADDR + BIOS_HDLASTSTATUS] = err;
 }
@@ -1269,7 +1350,7 @@ void BIOS::videoHandlerEntry()
   auto ga = m_machine->graphicsAdapter();
   auto fb = m_machine->frameBuffer();
 
-  switch (i8086::AH()) {
+  switch (CPU::AH()) {
 
     // Write Pixel
     case 0x0c:
@@ -1278,10 +1359,10 @@ void BIOS::videoHandlerEntry()
         case GraphicsAdapter::Emulation::PC_Graphics_320x200_4Colors:
         {
           constexpr uint32_t rowlen = 320 / 4;
-          const uint8_t  value      = i8086::AL() & 0b11;
-          const bool     xored      = i8086::AL() & 0x80;
-          const uint32_t col        = i8086::CX();
-          const uint32_t row        = i8086::DX();
+          const uint8_t  value      = CPU::AL() & 0b11;
+          const bool     xored      = CPU::AL() & 0x80;
+          const uint32_t col        = CPU::CX();
+          const uint32_t row        = CPU::DX();
           const uint32_t addr       = (row >> 1) * rowlen + (col >> 2) + (row & 1) * 0x2000;
           const uint32_t shift      = 6 - (col & 3) * 2;
           if (xored)
@@ -1307,7 +1388,7 @@ void BIOS::videoHandlerEntry()
       break;
 
     default:
-      printf("unsupported INT 10h, AX = %04X\n", i8086::AX());
+      printf("unsupported INT 10h, AX = %04X\n", CPU::AX());
       break;
 
   }

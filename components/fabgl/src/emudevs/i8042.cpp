@@ -78,6 +78,8 @@ namespace fabgl {
 
 
 i8042::i8042()
+  : m_A20(nullptr),
+    m_outputPort(0xdd)
 {
 }
 
@@ -119,6 +121,9 @@ void i8042::reset()
   m_keybIntTrigs  = 0;
 
   m_sysReqTriggered = false;
+
+  // A20 gate disabled, system reset inactive
+  m_outputPort = 0xdd;
 }
 
 
@@ -294,13 +299,56 @@ void i8042::execCommand()
       m_writeToMouse = 1;
       break;
 
-    case CTRLCMD_SYSTEM_RESET:
-      m_reset(m_context);
+    case CTRLCMD_READ_INPUT_PORT:
+      m_DBBOUT = 0xbf;  // keyboard not inhibited, color display
+      m_STATUS |= STATUS_OBF;
+      break;
+
+    case CTRLCMD_READ_OUTPUT_PORT:
+      m_DBBOUT = m_outputPort;
+      m_STATUS |= STATUS_OBF;
+      break;
+
+    case CTRLCMD_WRITE_OUTPUT_PORT:
+      if (m_executingCommand) {
+        // data received
+        m_executingCommand = CTRLCMD_NONE;
+        writeOutputPort(m_DBBIN);
+      } else {
+        // wait for data
+        m_executingCommand = CTRLCMD_WRITE_OUTPUT_PORT;
+      }
+      break;
+
+    // A20 gate disable/enable (not on every 8042)
+    case 0xdd:
+    case 0xdf:
+      writeOutputPort((m_outputPort & ~0x02) | (cmd & 0x02));
+      break;
+
+    // pulse output port bits 0..3 (bits low in the command are pulsed): bit 0 = system reset
+    case 0xf0 ... 0xff:
+      if ((cmd & 1) == 0)
+        m_reset(m_context);
       break;
 
     default:
       printf("8042: unsupported controller command %02X\n", cmd);
       break;
+  }
+}
+
+
+void i8042::writeOutputPort(uint8_t value)
+{
+  uint8_t changed = m_outputPort ^ value;
+  m_outputPort = value;
+  if ((changed & 0x02) && m_A20)
+    m_A20(m_context, value & 0x02);
+  if ((value & 0x01) == 0) {
+    // system reset (active low): the line goes back high by itself
+    m_outputPort |= 0x01;
+    m_reset(m_context);
   }
 }
 

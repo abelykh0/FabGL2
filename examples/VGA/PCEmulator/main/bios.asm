@@ -43,6 +43,8 @@
 ;   - int10_write_char_tty, checked page num for old MSDOS versions
 ;   - int10, implemented service 0c, write pixel
 ;   - int14, fixed initialization bug
+;   - 80286 support: CMOS shutdown status at the reset entry (05h, 0Ah, 0Bh, 0Ch resume through 40:67),
+;     INT15 implemented 0x87 (block move) and 0x88 (extended memory size)
 ;    
 ;
 ;
@@ -133,6 +135,12 @@ BIOSREV  equ 0x00
   int 0xfc
 %endmacro
 
+; SS:SP = word ptr [DS:0x67] (DS = 0x40), used by shutdown codes 0Bh and 0Ch
+%macro lss_40_67 0
+  mov  ss, [0x69]
+  mov  sp, [0x67]
+%endmacro
+
 
 
 
@@ -153,6 +161,70 @@ mem_top  db  0xea, 0, 0x01, 0, 0xf0, '01/01/91', 0, MODEL, SUBMODEL
 
 
 bios_entry:
+
+  ; 80286: a CPU reset may be a return to real mode. Check CMOS shutdown status byte (no stack available here)
+  mov   al, 0x8f          ; select register 0x0f, NMI disabled
+  out   RTC_SEL, al
+  in    al, RTC_REG
+  cmp   al, 0x05
+  je    shutdown_resume
+  cmp   al, 0x0a
+  je    shutdown_resume
+  cmp   al, 0x0b
+  je    shutdown_resume
+  cmp   al, 0x0c
+  je    shutdown_resume
+  cmp   al, 0x09
+  je    shutdown_resume
+  mov   al, 0x0d          ; NMI enabled
+  out   RTC_SEL, al
+  jmp   bios_entry_post
+
+shutdown_resume:
+  mov   bl, al            ; BL = shutdown code
+  ; clear shutdown status
+  mov   al, 0x8f
+  out   RTC_SEL, al
+  xor   al, al
+  out   RTC_REG, al
+  mov   al, 0x0d          ; NMI enabled
+  out   RTC_SEL, al
+  mov   ax, 0x40
+  mov   ds, ax            ; DS = 0x40
+  mov   al, bl
+  cmp   al, 0x0b
+  je    shutdown_iret
+  cmp   al, 0x0c
+  je    shutdown_retf
+  cmp   al, 0x09
+  je    shutdown_blockmove
+  cmp   al, 0x05
+  jne   shutdown_jmp
+  ; 05h: EOI to the interrupt controllers, then jump
+  mov   al, PIC8259_EOI
+  out   PIC8259B_A00, al
+  out   PIC8259A_A00, al
+shutdown_jmp:
+  ; 05h, 0Ah: jump to the address at 40:67
+  jmp   far [0x67]
+shutdown_iret:
+  ; 0Bh: SS:SP at 40:67, IRET
+  lss_40_67
+  iret
+shutdown_retf:
+  ; 0Ch: SS:SP at 40:67, RETF
+  lss_40_67
+  retf
+shutdown_blockmove:
+  ; 09h (return from an INT 15h block move, used also by DOS extenders): SS:SP at 40:67, then
+  ; POP DS, POP ES, POPA, IRET
+  lss_40_67
+  pop   ds
+  pop   es
+  db    0x61              ; POPA (80286 only: this code runs only on 80286 CPU resets)
+  iret
+
+bios_entry_post:
 
   ; Set up initial stack to F000:F000
 
@@ -2765,6 +2837,10 @@ int15:
   je   int15_85   ; System Request Key
   cmp  ah, 0x86
   je   int15_86   ; Wait
+  cmp  ah, 0x87
+  je   int15_emu  ; Move extended memory block (80286)
+  cmp  ah, 0x88
+  je   int15_emu  ; Get extended memory size (80286)
   cmp  ah, 0xc0
   je   int15_c0
   cmp  ah, 0xc1
@@ -2903,6 +2979,13 @@ int15_86_err:
   pop  ax
   pop  ds
   jmp  reach_stack_stc
+
+
+; Functions implemented by emulator helpers (AH = helper = INT 15h function)
+int15_emu:
+  emu_helper
+  emu_iret_replace_CF
+  iret
 
 
 ; Return address of system configuration table in ROM

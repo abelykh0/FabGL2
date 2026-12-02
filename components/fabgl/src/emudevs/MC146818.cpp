@@ -174,7 +174,7 @@ void MC146818::write(int address, uint8_t value)
 {
   switch (address) {
     case 0:
-      m_regSel = value & 0x7f;
+      m_regSel = value & 0x3f;  // bit 7 = NMI mask, 64 registers
       break;
     case 1:
       m_regs[m_regSel] = value;

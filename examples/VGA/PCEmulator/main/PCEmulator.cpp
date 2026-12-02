@@ -765,6 +765,7 @@ void setup()
     machine->setDriveImage(i, diskFilename[i], conf->cylinders[i], conf->heads[i], conf->sectors[i]);
 
   machine->setBootDrive(conf->bootDrive);
+  machine->setCPU286(conf->cpu286);
   
   auto serial1 = new SerialPort;
   serial1->setSignals(UART_URX, UART_UTX);

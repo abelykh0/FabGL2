@@ -30,6 +30,7 @@
 #include "fabgl.h"
 #include "emudevs/graphicsadapter.h"
 #include "emudevs/i8086.h"
+#include "emudevs/i80286.h"
 #include "emudevs/PIC8259.h"
 #include "emudevs/PIT8253.h"
 #include "emudevs/i8042.h"
@@ -38,9 +39,13 @@
 #include "devdrivers/MCP23S17.h"
 
 #include "bios.h"
+#include "cpu.h"
 
 
 #define RAM_SIZE             1048576    // must correspond to bios MEMSIZE
+
+// 80286: extended memory (above 1 MB), after RAM_SIZE
+#define EXT_RAM_SIZE         1048576
 #define VIDEOMEMSIZE         65536
 
 // maximum number of serial ports
@@ -69,6 +74,8 @@ typedef void (*SysReqCallback)();
 
 class Machine {
 
+  friend class BIOS;
+
 public:
   Machine();
   ~Machine();
@@ -81,6 +88,13 @@ public:
   void resetDiskChanged(int drive)             { m_diskChanged[drive] = false; }
 
   void setBootDrive(int drive)                 { m_bootDrive = drive; }
+
+  // CPU: false = 8086 (1 MB), true = 80286 (1 MB + EXT_RAM_SIZE of extended memory). Before run()
+  void setCPU286(bool value)                   { m_cpu286 = value; }
+  bool cpu286()                                { return m_cpu286; }
+
+  // extended memory size in bytes (0 on 8086)
+  uint32_t extendedMemorySize()                { return m_cpu286 ? EXT_RAM_SIZE : 0; }
 
   void setSysReqCallback(SysReqCallback value) { m_sysReqCallback = value; }
   
@@ -133,6 +147,13 @@ private:
 
   void tick();
 
+  static bool tick286(void * context);
+  static void A20Changed(void * context, bool value);
+  static void CPUShutdown(void * context);
+  void CPUResetRequest();
+  void updateA20();
+  void setupCMOS();
+
   void setCGAMode();
   void setCGA6845Register(uint8_t value);
 
@@ -172,6 +193,11 @@ private:
   #endif
 
   bool                     m_reset;
+
+  // 80286
+  bool                     m_cpu286;
+  bool                     m_CPUReset;     // CPU only reset (return to real mode)
+  uint8_t                  m_port92;       // System Control Port A (bit 1 = fast A20, bit 0 = fast CPU reset)
 
   GraphicsAdapter          m_graphicsAdapter;
 

@@ -475,6 +475,11 @@ struct LauncherApp : public uiApp {
     cv->drawText(smallFont, 10, y, "Boot from");
     cv->setPenColor(theme.ink(Ink::Accent));
     cv->drawText(smallFont, 70, y, DriveName[conf->bootDrive]);
+    const int cpuX = 70 + cv->textExtent(smallFont, DriveName[conf->bootDrive]) + 16;
+    cv->setPenColor(theme.ink(Ink::TextDim));
+    cv->drawText(smallFont, cpuX, y, "CPU");
+    cv->setPenColor(theme.ink(Ink::Accent));
+    cv->drawText(smallFont, cpuX + cv->textExtent(smallFont, "CPU") + 6, y, conf->cpu286 ? "80286" : "8086");
     y += smallFont->height + 8;
 
     cv->setPenColor(theme.ink(Ink::Border));

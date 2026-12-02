@@ -60,6 +60,9 @@ public:
   bool signalInterrupt(int intnum);
 
   // 8259->CPU: 8259 reports interrupt to CPU
+  uint8_t ISR()                                         { return m_ISR; }
+  uint8_t IRR()                                         { return m_IRR; }
+
   bool pendingInterrupt()                               { return m_pendingInterrupt; }
 
   // 8259->CPU: 8259 reports interrupt number to CPU
@@ -71,7 +74,7 @@ public:
 
 private:
 
-  void performEOI();
+  void performEOI(int level = -1);
   int getHighestPriorityBitNum(uint8_t value);
   void setPendingInterrupt();
 

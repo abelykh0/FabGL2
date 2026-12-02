@@ -89,6 +89,10 @@
 
 
 using fabgl::i8086;
+using fabgl::i80286;
+
+
+bool CPU::is286 = false;
 
 
 uint8_t *         Machine::s_memory;
@@ -99,6 +103,9 @@ Machine::Machine() :
     #ifdef FABGL_EMULATED
     m_stepCallback(nullptr),
     #endif
+    m_cpu286(false),
+    m_CPUReset(false),
+    m_port92(0),
     m_diskFilename(),
     m_diskChanged(),
     m_disk(),
@@ -135,13 +142,14 @@ void Machine::init()
 
   s_videoMemory = (uint8_t*)heap_caps_malloc(VIDEOMEMSIZE, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
 
-  memset(s_memory, 0, RAM_SIZE);
+  memset(s_memory, 0, RAM_SIZE + extendedMemorySize());
 
   m_soundGen.play(true);
   m_soundGen.attach(&m_sinWaveGen);
 
   m_i8042.init();
   m_i8042.setCallbacks(this, keyboardInterrupt, mouseInterrupt, resetMachine, sysReq);
+  m_i8042.setA20Callback(A20Changed);
 
   m_PIT8253.setCallbacks(this, PITChangeOut);
   m_PIT8253.reset();
@@ -154,8 +162,15 @@ void Machine::init()
 
   m_BIOS.init(this);
 
-  i8086::setCallbacks(this, readPort, writePort, writeVideoMemory8, writeVideoMemory16, readVideoMemory8, readVideoMemory16, interrupt);
-  i8086::setMemory(s_memory);
+  CPU::is286 = m_cpu286;
+  if (m_cpu286) {
+    i80286::setCallbacks(this, readPort, writePort, writeVideoMemory8, writeVideoMemory16, readVideoMemory8, readVideoMemory16, interrupt);
+    i80286::setShutdownCallback(CPUShutdown);
+    i80286::setMemory(s_memory, RAM_SIZE + EXT_RAM_SIZE);
+  } else {
+    i8086::setCallbacks(this, readPort, writePort, writeVideoMemory8, writeVideoMemory16, readVideoMemory8, readVideoMemory16, interrupt);
+    i8086::setMemory(s_memory);
+  }
 
   m_reset = true;
 }
@@ -309,10 +324,77 @@ void Machine::reset()
 
   m_BIOS.reset();
 
-  i8086::reset();
+  setupCMOS();
+
+  m_port92   = 0;
+  m_CPUReset = false;
+
+  if (m_cpu286) {
+    updateA20();
+    i80286::reset();
+  } else
+    i8086::reset();
 
   // set boot drive (0, 1, 0x80, 0x81)
-  i8086::setDL((m_bootDrive & 1) | (m_bootDrive > 1 ? 0x80 : 0x00));
+  CPU::setDL((m_bootDrive & 1) | (m_bootDrive > 1 ? 0x80 : 0x00));
+}
+
+
+// memory size and shutdown status in the CMOS RAM, as an IBM AT BIOS setup would do
+void Machine::setupCMOS()
+{
+  auto & rtc = m_MC146818;
+  uint16_t baseKB = 640;
+  uint16_t extKB  = extendedMemorySize() / 1024;
+  rtc.reg(0x0f) = 0x00;           // shutdown status: normal POST
+  rtc.reg(0x15) = baseKB & 0xff;  // base memory
+  rtc.reg(0x16) = baseKB >> 8;
+  rtc.reg(0x17) = extKB & 0xff;   // extended memory
+  rtc.reg(0x18) = extKB >> 8;
+  rtc.reg(0x30) = extKB & 0xff;   // extended memory found by POST
+  rtc.reg(0x31) = extKB >> 8;
+  // checksum of 0x10..0x2d
+  uint16_t sum = 0;
+  for (int i = 0x10; i <= 0x2d; ++i)
+    sum += rtc.reg(i);
+  rtc.reg(0x2e) = sum >> 8;
+  rtc.reg(0x2f) = sum & 0xff;
+}
+
+
+// 80286: A20 gate is enabled by the 8042 output port (bit 1) or by the System Control Port A (port 92h, bit 1)
+void Machine::updateA20()
+{
+  if (m_cpu286)
+    i80286::setA20((m_i8042.outputPort() & 0x02) || (m_port92 & 0x02));
+}
+
+
+void Machine::A20Changed(void * context, bool value)
+{
+  auto m = (Machine*)context;
+  m->updateA20();
+}
+
+
+// 80286 CPU reset (8042 pulse, port 92h, shutdown).
+// A PC/AT resets only the CPU, then the BIOS checks the CMOS shutdown status byte: with codes 05h, 09h, 0Ah, 0Bh and 0Ch
+// it resumes the program (this is how 80286 software returns to real mode). Other codes restart the whole machine.
+void Machine::CPUResetRequest()
+{
+  uint8_t shutdownCode = m_MC146818.reg(0x0f);
+  if (m_cpu286 && (shutdownCode == 0x05 || shutdownCode == 0x09 || shutdownCode == 0x0a || shutdownCode == 0x0b || shutdownCode == 0x0c))
+    m_CPUReset = true;
+  else
+    trigReset();
+}
+
+
+// 80286 shutdown (triple fault): the PC/AT motherboard resets the CPU
+void Machine::CPUShutdown(void * context)
+{
+  auto m = (Machine*)context;
+  m->CPUResetRequest();
 }
 
 
@@ -333,6 +415,16 @@ void Machine::runTask(void * pvParameters)
     if (m->m_reset)
       m->reset();
 
+    if (m->m_cpu286) {
+      if (m->m_CPUReset) {
+        m->m_CPUReset = false;
+        i80286::reset();
+      }
+      // runs until a reset is requested
+      i80286::run(tick286);
+      continue;
+    }
+
     #ifdef FABGL_EMULATED
     taskEmuCheck();
     if (m->m_stepCallback)
@@ -343,6 +435,20 @@ void Machine::runTask(void * pvParameters)
 		m->tick();
 
 	}
+}
+
+
+// called by the 80286 after every instruction, returns false to stop it
+bool Machine::tick286(void * context)
+{
+  auto m = (Machine*)context;
+  #ifdef FABGL_EMULATED
+  taskEmuCheck();
+  if (m->m_stepCallback)
+    m->m_stepCallback(m);
+  #endif
+  m->tick();
+  return !m->m_reset && !m->m_CPUReset;
 }
 
 
@@ -365,9 +471,9 @@ void Machine::tick()
     
   }
   
-  if (m_PIC8259A.pendingInterrupt() && i8086::IRQ(m_PIC8259A.pendingInterruptNum()))
+  if (m_PIC8259A.pendingInterrupt() && CPU::IRQ(m_PIC8259A.pendingInterruptNum()))
     m_PIC8259A.ackPendingInterrupt();
-  if (m_PIC8259B.pendingInterrupt() && i8086::IRQ(m_PIC8259B.pendingInterruptNum()))
+  if (m_PIC8259B.pendingInterrupt() && CPU::IRQ(m_PIC8259B.pendingInterruptNum()))
     m_PIC8259B.ackPendingInterrupt();
 
 }
@@ -565,6 +671,19 @@ void Machine::writePort(void * context, int address, uint8_t value)
       m->m_i8042.write(0, value);
       break;
 
+    // System Control Port A (80286 only)
+    //   bit 1 : A20 gate
+    //   bit 0 : CPU reset (0 -> 1)
+    case 0x0092:
+      if (m->m_cpu286) {
+        uint8_t old = m->m_port92;
+        m->m_port92 = value & 0x03;
+        m->updateA20();
+        if ((value & 0x01) && !(old & 0x01))
+          m->CPUResetRequest();
+      }
+      break;
+
     // PortB
     //   bit 1 : speaker data enable
     //   bit 0 : timer 2 gate
@@ -731,6 +850,12 @@ uint8_t Machine::readPort(void * context, int address)
     case 0x0064:
       return m->m_i8042.read(1);
 
+    // System Control Port A (80286 only)
+    case 0x0092:
+      if (m->m_cpu286)
+        return m->m_port92;
+      break;
+
     // MC146818 RTC & RAM
     case 0x0070:
     case 0x0071:
@@ -823,11 +948,14 @@ void Machine::PITChangeOut(void * context, int timerIndex)
 }
 
 
-// reset from 8042
+// reset from 8042 (80286: CPU reset only, see CPUResetRequest())
 bool Machine::resetMachine(void * context)
 {
   auto m = (Machine*)context;
-  m->trigReset();
+  if (m->m_cpu286)
+    m->CPUResetRequest();
+  else
+    m->trigReset();
   return true;
 }
 
@@ -921,12 +1049,12 @@ bool Machine::interrupt(void * context, int num)
 
 
   // emu interrupts callable only inside the BIOS segment
-  if (i8086::CS() == BIOS_SEG) {
+  if (CPU::CS() == BIOS_SEG) {
     switch (num) {
 
       // Put Char for debug (AL)
       case 0xf4:
-        printf("%c", i8086::AX() & 0xff);
+        printf("%c", CPU::AX() & 0xff);
         return true;
 
       // BIOS helpers (AH = select helper function)
@@ -937,35 +1065,35 @@ bool Machine::interrupt(void * context, int num)
       // set or reset flag CF before IRET, replacing value in stack with current value
       case 0xf6:
       {
-        auto savedFlags = (uint16_t*) (s_memory + i8086::SS() * 16 + (uint16_t)(i8086::SP() + 4));
-        *savedFlags = (*savedFlags & 0xfffe) | i8086::flagCF();
+        auto savedFlags = (uint16_t*) (s_memory + CPU::SS() * 16 + (uint16_t)(CPU::SP() + 4));
+        *savedFlags = (*savedFlags & 0xfffe) | CPU::flagCF();
         return true;
       }
 
       // set or reset flag ZF before IRET, replacing value in stack with current value
       case 0xf7:
       {
-        auto savedFlags = (uint16_t*) (s_memory + i8086::SS() * 16 + (uint16_t)(i8086::SP() + 4));
-        *savedFlags = (*savedFlags & 0xffbf) | (i8086::flagZF() << 6);
+        auto savedFlags = (uint16_t*) (s_memory + CPU::SS() * 16 + (uint16_t)(CPU::SP() + 4));
+        *savedFlags = (*savedFlags & 0xffbf) | (CPU::flagZF() << 6);
         return true;
       }
 
       // set or reset flag IF before IRET, replacing value in stack with current value
       case 0xf8:
       {
-        auto savedFlags = (uint16_t*) (s_memory + i8086::SS() * 16 + (uint16_t)(i8086::SP() + 4));
-        *savedFlags = (*savedFlags & 0xfdff) | (i8086::flagIF() << 9);
+        auto savedFlags = (uint16_t*) (s_memory + CPU::SS() * 16 + (uint16_t)(CPU::SP() + 4));
+        *savedFlags = (*savedFlags & 0xfdff) | (CPU::flagIF() << 9);
         return true;
       }
 
       // test point P0
       case 0xf9:
-        printf("P0 AX=%04X BX=%04X CX=%04X DX=%04X DS=%04X\n", i8086::AX(), i8086::BX(), i8086::CX(), i8086::DX(), i8086::DS());
+        printf("P0 AX=%04X BX=%04X CX=%04X DX=%04X DS=%04X\n", CPU::AX(), CPU::BX(), CPU::CX(), CPU::DX(), CPU::DS());
         return true;
 
       // test point P1
       case 0xfa:
-        printf("P1 AX=%04X BX=%04X CX=%04X DX=%04X DS=%04X\n", i8086::AX(), i8086::BX(), i8086::CX(), i8086::DX(), i8086::DS());
+        printf("P1 AX=%04X BX=%04X CX=%04X DX=%04X DS=%04X\n", CPU::AX(), CPU::BX(), CPU::CX(), CPU::DX(), CPU::DS());
         return true;
 
       // BIOS disk handler (INT 13h)
@@ -1029,13 +1157,13 @@ void Machine::dumpInfo(char const * filename)
   if (file) {
     // CPU state
     fprintf(file, " CS   DS   ES   SS\n");
-    fprintf(file, "%04X %04X %04X %04X\n\n", i8086::CS(), i8086::DS(), i8086::ES(), i8086::SS());
+    fprintf(file, "%04X %04X %04X %04X\n\n", CPU::CS(), CPU::DS(), CPU::ES(), CPU::SS());
     fprintf(file, " IP   AX   BX   CX   DX   SI   DI   BP   SP\n");
-    fprintf(file, "%04X %04X %04X %04X %04X %04X %04X %04X %04X\n\n", i8086::IP(), i8086::AX(), i8086::BX(), i8086::CX(), i8086::DX(), i8086::SI(), i8086::DI(), i8086::BP(), i8086::SP());
+    fprintf(file, "%04X %04X %04X %04X %04X %04X %04X %04X %04X\n\n", CPU::IP(), CPU::AX(), CPU::BX(), CPU::CX(), CPU::DX(), CPU::SI(), CPU::DI(), CPU::BP(), CPU::SP());
     fprintf(file, "O D I T S Z A P C\n");
-    fprintf(file, "%d %d %d %d %d %d %d %d %d\n\n", i8086::flagOF(), i8086::flagDF(), i8086::flagIF(), i8086::flagTF(), i8086::flagSF(), i8086::flagZF(), i8086::flagAF(), i8086::flagPF(), i8086::flagCF());
-    fprintf(file, "CS+IP: %05X\n", i8086::CS() * 16 + i8086::IP());
-    fprintf(file, "SS+SP: %05X\n\n", i8086::SS() * 16 + i8086::SP());
+    fprintf(file, "%d %d %d %d %d %d %d %d %d\n\n", CPU::flagOF(), CPU::flagDF(), CPU::flagIF(), CPU::flagTF(), CPU::flagSF(), CPU::flagZF(), CPU::flagAF(), CPU::flagPF(), CPU::flagCF());
+    fprintf(file, "CS+IP: %05X\n", CPU::CS() * 16 + CPU::IP());
+    fprintf(file, "SS+SP: %05X\n\n", CPU::SS() * 16 + CPU::SP());
     fclose(file);
   }
 }

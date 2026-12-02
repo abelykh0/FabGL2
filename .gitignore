@@ -12,3 +12,4 @@ examples/VGA/PCEmulator/sdkconfig
 /examples/VGA/DrumMachine/tools
 /examples/VGA/Synth/build
 /components/fabgl/dist
+/temp

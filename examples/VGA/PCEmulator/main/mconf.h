@@ -41,6 +41,7 @@ Allowed tags:
 "chs0" : Hard disk 0 geometry (Cylinders,Heads,Sectors)
 "chs1" : Hard disk 1 geometry (Cylinders,Heads,Sectors)
 "boot" : Boot drive. Values: fd0, fd1, hd0, hd1. Default is fd0
+"cpu"  : Emulated CPU. Values: 8086, 286. Default is 8086. The 80286 adds 1 MB of extended memory (HIMEM.SYS, Windows 3.0 Standard Mode)
 
 A filename may contain a path, relative to SD_MOUNT_PATH mounting path. For example, if "disks/disk1.img" is specified and SD_MOUNT_PATH="/SD", then it loads "/SD/disks/disk1.img".
 
@@ -52,6 +53,9 @@ Download first floppy image from "http://www.fabglib.org/downloads/A_freedos.img
 
 First hard disk is "HDD_10M.IMG", having 306 cylinders, 4 heads and 17 sectors. Boot from hard disk:
     desc "My Own MSDOS" hd0 HDD_10M.IMG chs0 306,4,17 boot hd0
+
+Windows 3.0 on an 80286 (Standard Mode needs HIMEM.SYS in CONFIG.SYS):
+    desc "Windows 3.0 (286)" hd0 hd20_WINHERC.img boot hd0 cpu 286
 
 First floppy drive is "TESTBOOT.IMG". Boot from first floppy:
     desc "Floppy Only"  fd0 TESTBOOT.IMG boot fd0
@@ -109,6 +113,7 @@ struct MachineConfItem {
   uint16_t          heads[DISKCOUNT];
   uint16_t          sectors[DISKCOUNT];
   uint8_t           bootDrive;
+  bool              cpu286;                 // false = 8086, true = 80286
 
   MachineConfItem()
     : next(nullptr),
@@ -117,7 +122,8 @@ struct MachineConfItem {
       cylinders(),
       heads(),
       sectors(),
-      bootDrive(0)
+      bootDrive(0),
+      cpu286(false)
   {
   }
 
@@ -133,6 +139,8 @@ struct MachineConfItem {
   void setDesc(char const * value)              { free(desc); desc = strdup(value); }
   void setDisk(int index, char const * value)   { free(disk[index]); disk[index] = strdup(value); }
   void setCHS(int index, char const * value)    { sscanf(value, "%hu,%hu,%hu", &cylinders[index], &heads[index], &sectors[index]); }
+
+  void setCPU(char const * value)               { cpu286 = strcmp(value, "286") == 0 || strcmp(value, "80286") == 0; }
 
   void setBootDrive(char const * value)         {
     for (int i = 0; i < DISKCOUNT; ++i)

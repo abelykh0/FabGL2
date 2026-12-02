@@ -99,8 +99,8 @@ void PIC8259::write(int addr, uint8_t value)
         //printf("OCW2 <= %02X\n", value);
         //printf("  R=%d SL=%d EOI=%d L210=%d\n", (bool)(value & 0x80), (bool)(value & 0x40), (bool)(value & 0x20), value & 7);
         if (value & OCW2_EOI) {
-          // perform EOI
-          performEOI();
+          // perform EOI (specific when SL is set: level in bits 0..2)
+          performEOI((value & OCW2_SL) ? (value & 7) : -1);
         }
       }
       break;
@@ -126,6 +126,8 @@ void PIC8259::write(int addr, uint8_t value)
         // getting OCW1
         //printf("OCW1 <= %02X\n", value);
         m_IMR = value;
+        // requests received while masked are raised now, a pending request now masked is withdrawn
+        setPendingInterrupt();
       }
       break;
   }
@@ -174,7 +176,8 @@ void PIC8259::setPendingInterrupt()
     // interrupt in IRR has higher priority than the servicing one
     m_pendingInterrupt    = true;
     m_pendingIR           = highestInt;
-  }
+  } else
+    m_pendingInterrupt    = false;
 }
 
 
@@ -207,13 +210,16 @@ void PIC8259::ackPendingInterrupt()
 }
 
 
-// application reports EOI (of the higher interrupt)
-void PIC8259::performEOI()
+// application reports EOI
+//   level = -1   : non specific EOI (resets the highest priority interrupt in service)
+//   level = 0..7 : specific EOI
+void PIC8259::performEOI(int level)
 {
   //printf("PIC8259::performEOI()\n");
   // reset servicing int
-  int servicingInt = getHighestPriorityBitNum(m_ISR);
-  m_ISR &= ~(1 << servicingInt);
+  int servicingInt = level < 0 ? getHighestPriorityBitNum(m_ISR) : level;
+  if (servicingInt < 8)
+    m_ISR &= ~(1 << servicingInt);
   // is there another interrupt to ask for ack?
   setPendingInterrupt();
 }

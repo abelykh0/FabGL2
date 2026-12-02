@@ -19,7 +19,7 @@ examples do it, from the Altair 8800 of 1975 to the IBM PC/XT running Windows 3.
 
 <dl class="facts">
   <dt>Folder</dt><dd><code>examples/VGA/PCEmulator</code></dd>
-  <dt>Emulates</dt><dd>8086/8088 CPU, 1 MB of RAM, CGA and Hercules video, PC speaker, PS/2 keyboard and mouse, two floppy
+  <dt>Emulates</dt><dd>8086/8088 CPU (or an 80286 with 1 MB of extended memory), 1 MB of RAM, CGA and Hercules video, PC speaker, PS/2 keyboard and mouse, two floppy
   drives, two hard disks, serial port, real-time clock</dd>
   <dt>Requires</dt><dd>a board with <b>PSRAM</b> (the emulated RAM) and an <b>SD card</b> (the disk images)</dd>
   <dt>Network</dt><dd>downloads the disk images from www.fabglib.org at the first use</dd>
@@ -29,7 +29,8 @@ examples do it, from the Altair 8800 of 1975 to the IBM PC/XT running Windows 3.
 SvarDOS, a disk of DOS programs and games, a disk of DOS programming tools, Windows 3.0, GEM 3.13 and GEOS 2.0. Each
 entry shows whether its disk images are already on the SD card. Choose one and press <b>Run</b>: missing images are
 downloaded (with resume after a dropped connection), then the PC boots. You can also create your own machines with
-your own floppy and hard disk images.</p>
+your own floppy and hard disk images and choose their CPU: the 80286 adds extended memory, so XMS drivers
+(<code>HIMEM.SYS</code>) and Windows 3.0 in Standard Mode run.</p>
 
 <p>While the PC runs, <kbd>Alt</kbd>+<kbd>PrtScr</kbd> (SysReq) opens the emulator menu: restart, reset the machine,
 change the floppy in drive A or B, continue. The PS/2 mouse is seen as a PS/2 mouse by DOS drivers such as
@@ -37,7 +38,8 @@ change the floppy in drive A or B, continue. The PS/2 mouse is seen as a PS/2 mo
 
 <h3>What it teaches</h3>
 <ul>
-  <li>The <code>i8086</code> core and the PC chips (<code>PIC8259</code>, <code>PIT8253</code>, <code>PC8250</code>,
+  <li>The <code>i8086</code> and <code>i80286</code> cores (the 80286, selected per machine, runs Windows 3.0 in
+    Standard Mode and XMS drivers) and the PC chips (<code>PIC8259</code>, <code>PIT8253</code>, <code>PC8250</code>,
     <code>MC146818</code>, <code>i8042</code>) and <code>GraphicsAdapter</code>, which renders CGA, Hercules and text modes.</li>
   <li>Disk images on the SD card with fast seeks, large resumable HTTPS downloads written safely to the SD card.</li>
   <li>A launcher built with <code>uiApp</code> and the dark theme, switching between video modes at run time.</li>
