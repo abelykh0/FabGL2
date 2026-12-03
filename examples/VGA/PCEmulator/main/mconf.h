@@ -93,6 +93,7 @@ static const char DefaultConfFile[] =
   "desc \"DOS Programs and Games (HDD 20MB)\"          hd0 https://www.fabglib.org/downloads/hd20_DOSPROG.img    boot hd0" NL
   "desc \"DOS Programming Tools (HDD 20MB)\"           hd0 https://www.fabglib.org/downloads/hd20_DOSDEV.img     boot hd0" NL
   "desc \"Windows 3.0 (HDD 20MB)\"                     hd0 https://www.fabglib.org/downloads/hd20_WINHERC.img    boot hd0" NL
+  "desc \"Windows 3.0 Standard Mode (286, HDD 20MB)\"  hd0 https://www.fabglib.org/downloads/hd20_WIN286.img     boot hd0 cpu 286" NL
   "desc \"GEM 3.13 (HDD 8MB)\"                         hd0 https://www.fabglib.org/downloads/hd8_GEM31.img       boot hd0" NL
   "desc \"GEOS 2.0 (HDD 20MB)\"                        hd0 https://www.fabglib.org/downloads/hd20_GEOS20.img     boot hd0" NL
   "desc \"MS-DOS 5.00 (HDD 8MB)\"                      hd0 https://www.fabglib.org/downloads/hd8_MSDOS500.img    boot hd0" NL

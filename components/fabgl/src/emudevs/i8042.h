@@ -83,6 +83,7 @@ private:
   bool trigMouseInterrupt();
   void checkSysReq(int scode2);
   void writeOutputPort(uint8_t value);
+  void getMousePacket();
 
   PS2Controller     m_PS2Controller;
   Keyboard *        m_keyboard;
@@ -104,6 +105,9 @@ private:
   bool              m_writeToMouse; // if True next byte on port 0 (0x60) is transferred to mouse port
   MousePacket       m_mousePacket;
   int               m_mousePacketIdx;
+  MousePacket       m_nextMousePacket;    // packet read while merging, not mergeable: sent next
+  bool              m_hasNextMousePacket;
+  int               m_mouseWait;          // ticks before the next mouse byte can be sent (see MOUSE_BYTE_TICKS)
 
   // used when a command requires a parameter
   uint8_t           m_executingCommand; // 0 = none

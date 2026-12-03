@@ -49,6 +49,7 @@ It runs MS-DOS, FreeDOS, CP/M-86, Linux ELKS, Windows 3.0, GEM, GEOS and many DO
 | DOS Programs and Games (HDD 20 MB) | `hd20_DOSPROG.img` |
 | DOS Programming Tools (HDD 20 MB) | `hd20_DOSDEV.img` |
 | Windows 3.0 (HDD 20 MB) | `hd20_WINHERC.img` |
+| Windows 3.0 Standard Mode (286, HDD 20 MB) | `hd20_WIN286.img` (CPU 80286) |
 | GEM 3.13 (HDD 8 MB) | `hd8_GEM31.img` |
 | GEOS 2.0 (HDD 20 MB) | `hd20_GEOS20.img` |
 | MS-DOS 5.00 (HDD 8 MB) | `hd8_MSDOS500.img` |
@@ -56,6 +57,7 @@ It runs MS-DOS, FreeDOS, CP/M-86, Linux ELKS, Windows 3.0, GEM, GEOS and many DO
 | SvarDOS (HDD 10 MB) | `hd10_SVARDOS.img` |
 
 All the images are downloaded from the `downloads` folder of www.fabglib.org into the root of the SD card.
+An SD card prepared by an older version keeps its `mconfs.txt`: delete it to get the new predefined machines.
 You can also download them with a PC and copy them to the SD card.
 
 ## Launcher
@@ -117,8 +119,9 @@ triple fault, then the BIOS resumes the program according to the CMOS shutdown c
 
 It runs programs that need a 286: XMS drivers (`HIMEM.SYS`, `DOS=HIGH`), extended memory (`INT 15h` functions
 `87h` and `88h`), DOS extenders and **Windows 3.0 in Standard Mode** (`WIN /S`, with `HIMEM.SYS` loaded from
-`CONFIG.SYS`). Programs written for the 8086 run as on a real 286 (for example `PUSH SP` and the shift counts follow
-the 286). The emulation is instruction accurate, not cycle accurate. The 386 instructions are not available:
+`CONFIG.SYS`): the predefined machine *Windows 3.0 Standard Mode (286)* boots an image already set up this way
+(`HIMEM.SYS` 2.77 and `DOS=HIGH`, Windows started with `WIN /S`). Programs written for the 8086 run as on a real
+286 (for example `PUSH SP` and the shift counts follow the 286). The emulation is instruction accurate, not cycle accurate. The 386 instructions are not available:
 programs that need a 386 (Windows 3.0 Enhanced Mode, EMM386) don't run.
 
 ## Using images

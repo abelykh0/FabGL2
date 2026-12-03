@@ -191,7 +191,7 @@ public:
 
   static bool halted();
 
-  /** @brief Requests a maskable interrupt. Returns false if another one is still pending. */
+  /** @brief Requests a maskable interrupt. Returns false (request not taken, it stays in the interrupt controller) if interrupts are disabled or another one is still pending. */
   static bool IRQ(uint8_t interrupt_num);
 
 };

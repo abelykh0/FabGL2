@@ -329,6 +329,11 @@ void Machine::reset()
   m_port92   = 0;
   m_CPUReset = false;
 
+  // the POST memory test clears the extended memory: data left there (for example a VDISK header written by a DOS
+  // extender) made HIMEM.SYS refuse to load after a reboot ("VDISK memory allocator already installed")
+  if (m_cpu286)
+    memset(s_memory + RAM_SIZE, 0, EXT_RAM_SIZE);
+
   if (m_cpu286) {
     updateA20();
     i80286::reset();

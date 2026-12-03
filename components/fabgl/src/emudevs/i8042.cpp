@@ -73,6 +73,12 @@ namespace fabgl {
 #define CMDBYTE_UNUSED1                       0x08  // 3 : unused (must be 0)
 #define CMDBYTE_DISABLE_KEYBOARD              0x10  // 4 : 1 = Disable keyboard by forcing the keyboard clock low
 #define CMDBYTE_DISABLE_MOUSE                 0x20  // 5 : 1 = Disable mouse by forcing the mouse serial clock line low
+
+
+// Mouse bytes pacing, in tick() calls (PCEmulator calls tick() every 128 instructions): about 1000 instructions between
+// the bytes of a packet (~1 ms on a PC/AT) and 5000 instructions between packets
+#define MOUSE_BYTE_TICKS                      8
+#define MOUSE_PACKET_TICKS                    40
 #define CMDBYTE_STD_SCAN_CONVERSION           0x40  // 6 : 1 = Standard Scan conversion
 #define CMDBYTE_UNUSED2                       0x80  // 7 : unused (must be 0)
 
@@ -116,6 +122,8 @@ void i8042::reset()
   m_executingCommand = CTRLCMD_NONE;
   m_writeToMouse     = false;
   m_mousePacketIdx   = -1;
+  m_hasNextMousePacket = false;
+  m_mouseWait        = 0;
 
   m_mouseIntTrigs = 0;
   m_keybIntTrigs  = 0;
@@ -201,12 +209,21 @@ void i8042::tick()
   }
 
   // something to receive from mouse?
-  if ((m_STATUS & STATUS_OBF) == 0 && (m_mousePacketIdx > -1 || m_mouse->packetAvailable()) && (m_commandByte & CMDBYTE_DISABLE_MOUSE) == 0) {
+  // The bytes are spaced as on a real PC (PS/2 serial line: about 1 ms per byte, packets at the sample rate), counted
+  // in ticks of the emulated machine: sending the next byte as soon as the previous one was read nested the mouse
+  // interrupts on a slow emulated CPU (Windows 3.0 Standard Mode switches mode for every byte and its mouse driver
+  // re-enables the interrupts while it handles a packet: the nested handlers corrupted the DOS extender state).
+  if (m_mouseWait > 0)
+    --m_mouseWait;
+  if (m_mouseWait == 0 && (m_STATUS & STATUS_OBF) == 0 && (m_mousePacketIdx > -1 || m_hasNextMousePacket || m_mouse->packetAvailable()) && (m_commandByte & CMDBYTE_DISABLE_MOUSE) == 0) {
     if (m_mousePacketIdx == -1)
-      m_mouse->getNextPacket(&m_mousePacket);
+      getMousePacket();
     m_DBBOUT = m_mousePacket.data[++m_mousePacketIdx];
-    if (m_mousePacketIdx == m_mouse->getPacketSize() - 1)
+    if (m_mousePacketIdx == m_mouse->getPacketSize() - 1) {
       m_mousePacketIdx = -1;
+      m_mouseWait      = MOUSE_PACKET_TICKS;
+    } else
+      m_mouseWait      = MOUSE_BYTE_TICKS;
     m_STATUS |= STATUS_OBF | STATUS_AOBF;
     ++m_mouseIntTrigs;
   }
@@ -239,6 +256,54 @@ void i8042::tick()
     --m_keybIntTrigs;
   if (m_mouseIntTrigs && trigMouseInterrupt())
     --m_mouseIntTrigs;
+}
+
+
+// Gets the next mouse packet. Movement packets waiting in the queue with the same buttons are merged into it: when the
+// emulated machine reads the packets slower than the mouse produces them, the pointer keeps up with the mouse.
+void i8042::getMousePacket()
+{
+  if (m_hasNextMousePacket) {
+    m_mousePacket        = m_nextMousePacket;
+    m_hasNextMousePacket = false;
+  } else
+    m_mouse->getNextPacket(&m_mousePacket);
+
+  const int size = m_mouse->getPacketSize();
+
+  // byte 0: bit 0..2 = buttons, bit 3 = always 1, bit 4 = X sign, bit 5 = Y sign, bit 6 = X overflow, bit 7 = Y overflow
+  auto isMovement = [](MousePacket const & p) { return (p.data[0] & 0xc8) == 0x08; };
+  auto getX = [](MousePacket const & p) { return (int)p.data[1] - ((p.data[0] & 0x10) ? 256 : 0); };
+  auto getY = [](MousePacket const & p) { return (int)p.data[2] - ((p.data[0] & 0x20) ? 256 : 0); };
+  // byte 3 (wheel mice): bits 0..3 = Z movement (-8..7), bits 4..5 = buttons 4 and 5 (IntelliMouse Explorer)
+  auto getZ = [](MousePacket const & p) { return (int)(p.data[3] & 0x0f) - ((p.data[3] & 0x08) ? 16 : 0); };
+
+  if (!isMovement(m_mousePacket))
+    return;
+  int x = getX(m_mousePacket);
+  int y = getY(m_mousePacket);
+  int z = size > 3 ? getZ(m_mousePacket) : 0;
+  while (m_mouse->packetAvailable()) {
+    m_mouse->getNextPacket(&m_nextMousePacket);
+    int nx = x + getX(m_nextMousePacket);
+    int ny = y + getY(m_nextMousePacket);
+    int nz = z + (size > 3 ? getZ(m_nextMousePacket) : 0);
+    if (!isMovement(m_nextMousePacket) || (m_nextMousePacket.data[0] & 0x07) != (m_mousePacket.data[0] & 0x07) ||
+        (size > 3 && (m_nextMousePacket.data[3] & 0xf0) != (m_mousePacket.data[3] & 0xf0)) ||
+        nx < -256 || nx > 255 || ny < -256 || ny > 255 || nz < -8 || nz > 7) {
+      // not mergeable: send it after this one
+      m_hasNextMousePacket = true;
+      break;
+    }
+    x = nx;
+    y = ny;
+    z = nz;
+  }
+  m_mousePacket.data[0] = (m_mousePacket.data[0] & 0x0f) | (x < 0 ? 0x10 : 0) | (y < 0 ? 0x20 : 0);
+  m_mousePacket.data[1] = x & 0xff;
+  m_mousePacket.data[2] = y & 0xff;
+  if (size > 3)
+    m_mousePacket.data[3] = (m_mousePacket.data[3] & 0xf0) | (z & 0x0f);
 }
 
 

@@ -1020,9 +1020,12 @@ bool i80286::halted()                        { return g.halted || g.shutdown; }
 
 
 // ret false if not acked
+// The request is taken only when the CPU can serve it (IF set), as the real INTA cycle: while interrupts are
+// disabled it stays in the PIC (IRR), which can still mask it, change its vector base or report it.
+// Taking it earlier latched a stale vector (DOS extenders reprogram the PIC base and switch mode with IF=0).
 bool i80286::IRQ(uint8_t interrupt_num)
 {
-  if (!g.pendingIRQ) {
+  if (!g.pendingIRQ && g.IF) {
     g.pendingIRQ      = true;
     g.pendingIRQIndex = interrupt_num;
     return true;
