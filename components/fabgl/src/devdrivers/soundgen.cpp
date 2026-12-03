@@ -463,9 +463,7 @@ SoundGenerator::SoundGenerator(int sampleRate, gpio_num_t gpio, SoundGenMethod g
     m_genMethod(genMethod),
     m_initDone(false),
     m_timerHandle(nullptr)
-    #ifndef FABGL_EMULATED
     , m_sdmChannel(nullptr)
-    #endif
 {
 }
 
@@ -490,18 +488,11 @@ SoundGenerator::~SoundGenerator()
     m_timerHandle = nullptr;
   }
 
-  #ifndef FABGL_EMULATED
   if (m_sdmChannel) {
     sdm_channel_disable(m_sdmChannel);
     sdm_del_channel(m_sdmChannel);
     m_sdmChannel = nullptr;
   }
-  #endif
-  
-  #ifdef FABGL_EMULATED
-  SDL_CloseAudioDevice(m_device);
-  #endif
-    
 }
 
 
@@ -527,7 +518,6 @@ void SoundGenerator::setDMANode(int index, volatile uint16_t * buf, int len)
 
 void SoundGenerator::dac_init()
 {
-  #ifndef FABGL_EMULATED
   m_DMAChain = (volatile lldesc_t *) heap_caps_malloc(2 * sizeof(lldesc_t), MALLOC_CAP_DMA);
   
   int const bufferSize = FABGL_SOUNDGEN_SAMPLE_BUFFER_SIZE << m_oversamplingShift;   // output samples
@@ -594,7 +584,6 @@ void SoundGenerator::dac_init()
 
   DAC_enableDMA();
   DAC_outputEnable(m_gpio == GPIO_NUM_25 ? GPIO_NUM_25 : GPIO_NUM_26);
-  #endif
 }
 
 
@@ -622,21 +611,6 @@ void SoundGenerator::sigmadelta_init()
 }
 
 
-#ifdef FABGL_EMULATED
-void SoundGenerator::sdl_init()
-{
-  SDL_AudioSpec wantSpec, haveSpec;
-  SDL_zero(wantSpec);
-  wantSpec.freq     = m_sampleRate;
-  wantSpec.format   = AUDIO_U8;
-  wantSpec.channels = 1;
-  wantSpec.samples  = 2048;
-  wantSpec.callback = SDLAudioCallback;
-  wantSpec.userdata = this;
-  m_device = SDL_OpenAudioDevice(NULL, 0, &wantSpec, &haveSpec, SDL_AUDIO_ALLOW_FORMAT_CHANGE);
-  m_sampleRate = haveSpec.freq;
-}
-#endif
 
 
 void SoundGenerator::init()
@@ -653,11 +627,7 @@ void SoundGenerator::init()
       dac_init();
     else
       sigmadelta_init();
-      
-    #ifdef FABGL_EMULATED
-    sdl_init();
-    #endif
-      
+
     m_initDone = true;
   }
 }
@@ -676,11 +646,7 @@ bool SoundGenerator::play(bool value)
       else
         esp_timer_stop(m_timerHandle);
     }
-    
-    #ifdef FABGL_EMULATED
-    SDL_PauseAudioDevice(m_device, !value);
-    #endif
-    
+
     m_play = value;
     return !value;
   } else
@@ -881,17 +847,6 @@ void SoundGenerator::timerHandler(void * args)
   if (soundGenerator->m_sdmChannel)
     sdm_channel_set_pulse_density(soundGenerator->m_sdmChannel, (int8_t) soundGenerator->getSample());
 }
-
-
-#ifdef FABGL_EMULATED
-void SoundGenerator::SDLAudioCallback(void * data, Uint8 * buffer, int length)
-{
-  auto soundGenerator = (SoundGenerator *) data;
-
-  for (int i = 0; i < length; ++i)
-    buffer[i] = soundGenerator->getSample() + 127;
-}
-#endif
 
 
 // SoundGenerator

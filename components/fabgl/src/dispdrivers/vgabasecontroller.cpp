@@ -358,6 +358,9 @@ void VGABaseController::resumeBackgroundPrimitiveExecution()
 
 void VGABaseController::startGPIOStream()
 {
+  #ifdef FABGL_EMULATED
+  emu_setVGATimings(m_timings);
+  #endif
   m_GPIOStream.play(m_timings.frequency, m_DMABuffers);
 }
 

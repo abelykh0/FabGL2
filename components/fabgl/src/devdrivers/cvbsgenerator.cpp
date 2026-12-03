@@ -373,7 +373,7 @@ void CVBSGenerator::runDMA(lldesc_t volatile * dmaBuffers)
       I2S0.int_ena.out_eof = 1;
     }
     
-    I2S0.out_link.addr  = (uint32_t) &dmaBuffers[0];
+    I2S0.out_link.addr  = (uintptr_t) &dmaBuffers[0];
     I2S0.out_link.start = 1;
     I2S0.conf.tx_start  = 1;
 

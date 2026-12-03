@@ -236,9 +236,7 @@ void updateDateTime()
       esp_sntp_stop();
       ibox.setAutoOK(2);
       ibox.message("", "Date and Time updated. Restarting...");
-      #ifndef FABGL_EMULATED
       esp_restart();
-      #endif
     });
 
   } else {
@@ -747,9 +745,7 @@ void setup()
     // disk downloaded from the Internet, need to reboot to fully disable wifi
     ibox.setAutoOK(2);
     ibox.message("", "Disks downloaded. Restarting...");
-    #ifndef FABGL_EMULATED
     esp_restart();
-    #endif
   }
 
   ibox.end();

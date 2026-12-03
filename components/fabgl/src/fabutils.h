@@ -217,16 +217,12 @@ struct APLLParams {
 
 void APLLCalcParams(double freq, APLLParams * params, uint8_t * a, uint8_t * b, double * out_freq, double * error);
 
-#ifndef FABGL_EMULATED
 int calcI2STimingParams(int sampleRate, int * outA, int * outB, int * outN, int * outM);
-#endif
 
 
 inline void taskExit()
 {
-  #ifndef FABGL_EMULATED
   vTaskDelete(NULL);
-  #endif
 }
 
 
@@ -1027,10 +1023,6 @@ public:
    */
   static bool getFSInfo(DriveType driveType, int drive, int64_t * total, int64_t * used);
 
-  #ifdef FABGL_EMULATED
-  static char const * BASEPATH;
-  #endif
-
 private:
 
   void clear();
@@ -1136,7 +1128,14 @@ enum class ChipPackage {
 ChipPackage getChipPackage();
 
 
-#ifndef FABGL_EMULATED
+#ifdef FABGL_EMULATED
+
+// host: CPU cycles of a 240 MHz ESP32, derived from the host clock
+inline uint32_t getCycleCount() {
+  return emu_getCycleCount();
+}
+
+#else
 
 inline __attribute__((always_inline)) uint32_t getCycleCount() {
   uint32_t ccount;

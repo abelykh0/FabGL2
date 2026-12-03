@@ -392,9 +392,6 @@ void Terminal::end()
   m_endingState = true;
 
   if (m_keyboardReaderTaskHandle) {
-    #ifdef FABGL_EMULATED
-    m_keyboard->injectVirtualKey(VirtualKey::VK_ESCAPE, true, false);
-    #endif
     vTaskDelete(m_keyboardReaderTaskHandle);
     m_keyboardReaderTaskHandle = nullptr;
   }
@@ -2053,9 +2050,6 @@ void Terminal::charsConsumerTask(void * pvParameters)
 
   while (!term->m_endingState && term->m_inputQueue && term->m_mutex) {
 
-    #ifdef FABGL_EMULATED
-    taskEmuCheck();
-    #endif
 
     term->consumeInputQueue();
   }
@@ -4273,9 +4267,6 @@ void Terminal::keyboardReaderTask(void * pvParameters)
 
   while (!term->m_endingState) {
 
-    #ifdef FABGL_EMULATED
-    taskEmuCheck();
-    #endif
 
     if (!term->isActive())
       vTaskSuspend(NULL);

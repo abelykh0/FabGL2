@@ -7,8 +7,12 @@
 # Doxygen reports warnings (docs/doxygen_warnings.log) or if the main pages are missing.
 # The content of docs/html is the site: upload it as it is (index.html at the site root).
 #
-# Requirements: doxygen, graphviz (dot) and python3 (used by docs/readme_filter.py for the example READMEs).
-# On macOS: brew install doxygen graphviz
+# On macOS it also builds the FabGL Emulator app (Extras/FabGLEmulator, universal) and puts it on the site as
+# docs/html/FabGL_Emulator_macOS.zip (the "Try it on your Mac" links), like the tutorial PDF.
+#
+# Requirements: doxygen, graphviz (dot) and python3 (used by docs/readme_filter.py for the example READMEs);
+# for the emulator, the Xcode command line tools and CMake.
+# On macOS: brew install doxygen graphviz cmake
 #
 # Usage:
 #
@@ -16,6 +20,7 @@
 #   tools/build_docs.sh -z       # also create build_docs/fabgl-docs-<version>.zip (content of docs/html)
 #   tools/build_docs.sh -w       # do not fail on Doxygen warnings (they are still printed)
 #   tools/build_docs.sh -s       # after generating, serve docs/html on http://localhost:8000 to check it
+#   tools/build_docs.sh -n       # do not build the emulator app (the site then has no FabGL_Emulator_macOS.zip)
 #
 # Options can be combined, e.g. "tools/build_docs.sh -z -s".
 
@@ -29,14 +34,17 @@ WARNLOG="${DOCS}/doxygen_warnings.log"
 ZIP=0
 ALLOWWARNINGS=0
 SERVE=0
+EMULATOR=1
+EMUZIP="FabGL_Emulator_macOS.zip"
 
 for arg in "$@"; do
   case "${arg}" in
     -z) ZIP=1 ;;
     -w) ALLOWWARNINGS=1 ;;
     -s) SERVE=1 ;;
+    -n) EMULATOR=0 ;;
     -h|--help)
-      sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     *)
       echo "Unknown option: ${arg} (use -h for help)" >&2
@@ -87,6 +95,22 @@ done
 EXPAGES=$(ls "${HTML}"/example__*.html 2>/dev/null | wc -l | tr -d ' ')
 READMES=$(ls "${ROOT}"/examples/*/*/README.md 2>/dev/null | wc -l | tr -d ' ')
 [ "${EXPAGES}" -eq "${READMES}" ] || fail "${READMES} example READMEs but ${EXPAGES} example pages: add the missing READMEs to INPUT in docs/Doxyfile"
+
+# the emulator app (macOS only)
+if [ ${EMULATOR} -eq 1 ]; then
+  [ "$(uname)" = "Darwin" ] || fail "the emulator app is built on macOS only: run with -n to skip it"
+  command -v cmake >/dev/null 2>&1 || fail "'cmake' not found (needed for the emulator app, or run with -n)"
+  echo "Building the FabGL Emulator app..."
+  ELOG="$(mktemp -t fabgl_emulator.XXXXXX)"
+  "${ROOT}/Extras/FabGLEmulator/build.sh" -p "${HTML}/${EMUZIP}" >"${ELOG}" 2>&1 || {
+    tail -30 "${ELOG}" >&2
+    fail "emulator build failed, full output in ${ELOG}"
+  }
+  rm -f "${ELOG}"
+  echo "  ${EMUZIP}: $(du -h "${HTML}/${EMUZIP}" | cut -f1)"
+else
+  echo "WARNING: emulator app not built, the \"Try it on your Mac\" links of the site point to a missing ${EMUZIP}"
+fi
 
 FILES=$(find "${HTML}" -type f | wc -l | tr -d ' ')
 SIZE=$(du -sh "${HTML}" | cut -f1)

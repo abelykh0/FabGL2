@@ -296,6 +296,9 @@ void VGATextController::setResolution(VGATimings const& timings)
   CoreUsage::setBusiestCore(FABGLIB_VIDEO_CPUINTENSIVE_TASKS_CORE);
   esp_intr_alloc_pinnedToCore(ETS_I2S1_INTR_SOURCE, ESP_INTR_FLAG_LEVEL1 | ESP_INTR_FLAG_IRAM, ISRHandler, this, &m_isr_handle, FABGLIB_VIDEO_CPUINTENSIVE_TASKS_CORE);
 
+  #ifdef FABGL_EMULATED
+  emu_setVGATimings(m_timings);
+  #endif
   m_GPIOStream.play(m_timings.frequency, m_DMABuffers);
 
   I2S1.int_clr.val     = 0xFFFFFFFF;

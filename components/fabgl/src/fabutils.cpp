@@ -191,7 +191,6 @@ uint32_t msToTicks(int ms)
 ////////////////////////////////////////////////////////////////////////////////////////////
 // getChipPackage
 
-#ifndef FABGL_EMULATED
 
 ChipPackage getChipPackage()
 {
@@ -209,7 +208,6 @@ ChipPackage getChipPackage()
   }
 }
 
-#endif
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////
@@ -256,37 +254,30 @@ int ADC1_read(gpio_num_t gpio)
 // configureGPIO
 void configureGPIO(gpio_num_t gpio, gpio_mode_t mode)
 {
-  #ifndef FABGL_EMULATED
   esp_rom_gpio_pad_select_gpio(gpio);
   gpio_set_direction(gpio, mode);
-  #endif
 }
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 // getApbFrequency
-#ifndef FABGL_EMULATED
 uint32_t getApbFrequency()
 {
   return esp_clk_apb_freq();
 }
-#endif
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 // getCPUFrequencyMHz
-#ifndef FABGL_EMULATED
 uint32_t getCPUFrequencyMHz()
 {
   return esp_clk_cpu_freq() / 1000000;
 }
-#endif
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 // esp_intr_alloc_pinnedToCore
 
-#ifndef FABGL_EMULATED
 
 struct esp_intr_alloc_args {
   int             source;
@@ -311,14 +302,12 @@ void esp_intr_alloc_pinnedToCore(int source, int flags, intr_handler_t handler, 
   esp_ipc_call_blocking(core, esp_intr_alloc_pinnedToCore_call, &args);
 }
 
-#endif
 
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 // I2S peripheral clock/reset and APLL helpers
 
-#ifndef FABGL_EMULATED
 
 void I2S_moduleEnable(int i2sNum)
 {
@@ -391,7 +380,6 @@ void DAC_outputDisable(gpio_num_t gpio)
   rtc_gpio_deinit(gpio);
 }
 
-#endif
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////
@@ -779,9 +767,6 @@ static bool s_SDCardSPIBusOwned = false;
 // @TODO: check again next versions
 int            FileBrowser::s_SDCardMaxFreqKHz = 19000;
 
-#ifdef FABGL_EMULATED
-char const *   FileBrowser::BASEPATH = "";
-#endif
 
 
 FileBrowser::FileBrowser()
@@ -828,15 +813,7 @@ bool FileBrowser::setDirectory(const char * path)
 {
   if (m_dir == nullptr || strcmp(path, m_dir) != 0) {
     free(m_dir);
-    #ifdef FABGL_EMULATED
-    m_dir = (char*)malloc(PATH_MAX);
-    if (memcmp(path, BASEPATH, strlen(BASEPATH)) == 0)
-      sprintf(m_dir, "%s", path);
-    else
-      sprintf(m_dir, "%s%s", BASEPATH, path);
-    #else
     m_dir = strdup(path);
-    #endif
   }
   return reload();
 }
@@ -1293,19 +1270,12 @@ FILE * FileBrowser::openFile(char const * filename, char const * mode)
 
 DriveType FileBrowser::getCurrentDriveType()
 {
-  #ifdef FABGL_EMULATED
-  return DriveType::SDCard;
-  #else
   return getDriveType(m_dir);
-  #endif
 }
 
 
 DriveType FileBrowser::getDriveType(char const * path)
 {
-  #ifdef FABGL_EMULATED
-  return DriveType::SDCard;
-  #else
   if (strncmp(path, "/spiffs", 7) == 0 || (s_SPIFFSMounted && strncmp(path, s_SPIFFSMountPath, strlen(s_SPIFFSMountPath)) == 0)) {
     return DriveType::SPIFFS;
   } else if (s_SDCardMounted && strncmp(path, s_SDCardMountPath, strlen(s_SDCardMountPath)) == 0) {
@@ -1313,18 +1283,9 @@ DriveType FileBrowser::getDriveType(char const * path)
   } else {
     return DriveType::None;
   }
-  #endif
 }
 
 
-#ifdef FABGL_EMULATED
-
-bool FileBrowser::format(DriveType driveType, int drive)
-{
-  return true;
-}
-
-#else
 
 // Reconfigures the task watchdog with the specified timeout (0 = timeout specified in sdkconfig).
 // The idle tasks mask is always the one specified in sdkconfig: changing it would unsubscribe and subscribe again
@@ -1376,17 +1337,8 @@ bool FileBrowser::format(DriveType driveType, int drive)
   return r;
 }
 
-#endif
 
 
-#ifdef FABGL_EMULATED
-
-bool FileBrowser::mountSDCard(bool formatOnFail, char const * mountPath, size_t maxFiles, int allocationUnitSize, int MISO, int MOSI, int CLK, int CS)
-{
-  return true;
-}
-
-#else
 
 bool FileBrowser::mountSDCard(bool formatOnFail, char const * mountPath, size_t maxFiles, int allocationUnitSize, int MISO, int MOSI, int CLK, int CS)
 {
@@ -1475,16 +1427,8 @@ bool FileBrowser::mountSDCard(bool formatOnFail, char const * mountPath, size_t 
   return s_SDCardMounted;
 }
 
-#endif
 
 
-#ifdef FABGL_EMULATED
-
-void FileBrowser::unmountSDCard()
-{
-}
-
-#else
 
 void FileBrowser::unmountSDCard()
 {
@@ -1498,7 +1442,6 @@ void FileBrowser::unmountSDCard()
   }
 }
 
-#endif
 
 
 bool FileBrowser::remountSDCard()
@@ -1508,14 +1451,6 @@ bool FileBrowser::remountSDCard()
 }
 
 
-#ifdef FABGL_EMULATED
-
-bool FileBrowser::mountSPIFFS(bool formatOnFail, char const * mountPath, size_t maxFiles)
-{
-  return true;
-}
-
-#else
 
 bool FileBrowser::mountSPIFFS(bool formatOnFail, char const * mountPath, size_t maxFiles)
 {
@@ -1531,16 +1466,8 @@ bool FileBrowser::mountSPIFFS(bool formatOnFail, char const * mountPath, size_t 
   return s_SPIFFSMounted;
 }
 
-#endif
 
 
-#ifdef FABGL_EMULATED
-
-void FileBrowser::unmountSPIFFS()
-{
-}
-
-#else
 
 void FileBrowser::unmountSPIFFS()
 {
@@ -1550,7 +1477,6 @@ void FileBrowser::unmountSPIFFS()
   }
 }
 
-#endif
 
 
 bool FileBrowser::remountSPIFFS()
@@ -1562,14 +1488,6 @@ bool FileBrowser::remountSPIFFS()
 
 bool FileBrowser::getFSInfo(DriveType driveType, int drive, int64_t * total, int64_t * used)
 {
-  #ifdef FABGL_EMULATED
-
-  // just a placeholder
-  *total = 2147483647;  // 2G
-  *used  = 0;     // 1MB
-  return true;
-
-  #else
 
   *total = *used = 0;
 
@@ -1599,7 +1517,6 @@ bool FileBrowser::getFSInfo(DriveType driveType, int drive, int64_t * total, int
   } else
     return false;
     
-  #endif
 }
 
 
@@ -1994,7 +1911,6 @@ void APLLCalcParams(double freq, APLLParams * params, uint8_t * a, uint8_t * b, 
 
 
 
-#ifndef FABGL_EMULATED
 
 // derived from: https://linuxos.sk/blog/mirecove-dristy/detail/esp32-dynamicka-zmena-vzorkovacej-frekvencie-/
 // A    : 1..63
@@ -2045,7 +1961,6 @@ int calcI2STimingParams(int sampleRate, int * outA, int * outB, int * outN, int 
   return APB_CLK_FREQ / ((double)(*outN) + (double)(*outB) / (*outA)) / *outM;
 }
 
-#endif
 
 
 

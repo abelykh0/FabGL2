@@ -171,7 +171,7 @@ void GPIOStream::play(int freq, lldesc_t volatile * dmaBuffers)
 
     // Start DMA
     I2S1.lc_conf.val    = I2S_OUT_DATA_BURST_EN | I2S_OUTDSCR_BURST_EN;
-    I2S1.out_link.addr  = (uint32_t) (dmaBuffers ? &dmaBuffers[0] : m_DMABuffer);
+    I2S1.out_link.addr  = (uintptr_t) (dmaBuffers ? &dmaBuffers[0] : m_DMABuffer);
     I2S1.out_link.start = 1;
     I2S1.conf.tx_start  = 1;
 

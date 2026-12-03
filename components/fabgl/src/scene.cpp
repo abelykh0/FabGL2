@@ -97,9 +97,6 @@ void Scene::updateTask(void * pvParameters)
 
   while (true) {
 
-    #ifdef FABGL_EMULATED
-    taskEmuCheck();
-    #endif
 
     xSemaphoreTake(scene->m_mutex, portMAX_DELAY);
 

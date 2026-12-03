@@ -119,6 +119,13 @@ struct VGATimings {
 };
 
 
+#ifdef FABGL_EMULATED
+// FabGL Emulator (Extras/FabGLEmulator): the emulated monitor uses the timings to locate the visible area in the
+// decoded signal. Implemented by the emulator.
+void emu_setVGATimings(VGATimings const & timings);
+#endif
+
+
 
 /**
  * @brief Base class of all VGA display controllers

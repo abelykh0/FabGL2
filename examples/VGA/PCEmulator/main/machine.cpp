@@ -100,9 +100,6 @@ uint8_t *         Machine::s_videoMemory;
 
 
 Machine::Machine() :
-    #ifdef FABGL_EMULATED
-    m_stepCallback(nullptr),
-    #endif
     m_cpu286(false),
     m_CPUReset(false),
     m_port92(0),
@@ -430,11 +427,6 @@ void Machine::runTask(void * pvParameters)
       continue;
     }
 
-    #ifdef FABGL_EMULATED
-    taskEmuCheck();
-    if (m->m_stepCallback)
-      m->m_stepCallback(m);
-    #endif
 
     i8086::step();
 		m->tick();
@@ -447,11 +439,6 @@ void Machine::runTask(void * pvParameters)
 bool Machine::tick286(void * context)
 {
   auto m = (Machine*)context;
-  #ifdef FABGL_EMULATED
-  taskEmuCheck();
-  if (m->m_stepCallback)
-    m->m_stepCallback(m);
-  #endif
   m->tick();
   return !m->m_reset && !m->m_CPUReset;
 }

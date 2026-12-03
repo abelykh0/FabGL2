@@ -63,9 +63,6 @@ using fabgl::SerialPort;
 using fabgl::PC8250;
 
 
-#ifdef FABGL_EMULATED
-typedef void (*StepCallback)(void *);
-#endif
 
 
 typedef void (*SysReqCallback)();
@@ -133,9 +130,6 @@ public:
   void dumpMemory(char const * filename);
   void dumpInfo(char const * filename);
 
-  #ifdef FABGL_EMULATED
-  void setStepCallback(StepCallback value)  { m_stepCallback = value; }
-  #endif
 
 private:
 
@@ -188,9 +182,6 @@ private:
   void autoDetectDriveGeometry(int drive);
 
 
-  #ifdef FABGL_EMULATED
-  StepCallback             m_stepCallback;
-  #endif
 
   bool                     m_reset;
 

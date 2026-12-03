@@ -45,9 +45,7 @@
 #include "soc/i2s_struct.h"
 #include "soc/sens_struct.h"
 #include "esp_timer.h"
-#ifndef FABGL_EMULATED
-  #include "driver/sdm.h"
-#endif
+#include "driver/sdm.h"
 
 #include "fabglconf.h"
 #include "fabutils.h"
@@ -569,11 +567,6 @@ private:
   
   int getSample();
   int getSample16();
-  
-  #ifdef FABGL_EMULATED
-  void sdl_init();
-  static void SDLAudioCallback(void * data, Uint8 * buffer, int length);
-  #endif
 
 
   WaveformGenerator * m_channels;
@@ -598,13 +591,7 @@ private:
   
   esp_timer_handle_t  m_timerHandle;
 
-  #ifndef FABGL_EMULATED
   sdm_channel_handle_t m_sdmChannel;   // used by sigma-delta generator
-  #endif
-  
-  #ifdef FABGL_EMULATED
-  SDL_AudioDeviceID   m_device;
-  #endif
 
   // oversampled output (DAC mode)
   uint8_t             m_oversamplingShift = 0;  // log2 of the factor

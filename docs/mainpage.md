@@ -12,6 +12,7 @@ FabGL2 is a native <b>ESP-IDF</b> component (ESP-IDF 6.1 or newer), with no Ardu
 @ref guide_start "Get started"
 @ref guide "User Guide"
 <a href="FabGL2_Tutorial.pdf">Tutorial (PDF)</a>
+<a href="FabGL_Emulator_macOS.zip">Try it on your Mac</a>
 @ref guide_examples "Examples"
 <a href="https://github.com/fdivitto/FabGL2">GitHub</a>
 </div>
@@ -149,6 +150,18 @@ The <a href="FabGL2_Tutorial.pdf">FabGL2 Tutorial</a> (PDF, about 100 pages) goe
 macOS, Windows and Linux to complete applications: a game, a GUI application, a synthesizer, a drum machine, a Z80
 computer.
 Coming from FabGL 1.x? Read the [migration guide](https://github.com/fdivitto/FabGL2/blob/master/docs/MIGRATION.md).
+
+
+# Try it on your Mac {#main_emulator}
+
+No board yet? <a href="FabGL_Emulator_macOS.zip"><b>FabGL Emulator</b></a> (macOS 13 or newer, Apple silicon and
+Intel) runs the VGA examples on the Mac: choose one from the list and it starts in a window that acts as its VGA
+monitor, with sound, PS/2 keyboard and mouse, SD card (a folder of the Mac), WiFi and serial console.
+The library and the examples are compiled from the same sources that run on the ESP32.
+
+Unzip it and move "FabGL Emulator" to Applications. The app is not notarized: the first time, open it with
+right-click ▸ Open, or allow it in System Settings ▸ Privacy & Security ▸ "Open Anyway".
+Details, keys and the build from source: [Extras/FabGLEmulator](https://github.com/fdivitto/FabGL2/blob/main/Extras/FabGLEmulator/README.md).
 
 
 # Hardware {#main_hardware}

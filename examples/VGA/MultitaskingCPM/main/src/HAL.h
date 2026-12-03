@@ -34,11 +34,6 @@
 #include "fabgl.h"
 
 
-#ifdef FABGL_EMULATED
-  #undef HAS_WIFI
-#endif
-
-
 #ifdef HAS_WIFI
 #endif
 
